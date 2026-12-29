@@ -97,3 +97,10 @@ On the live line Clemson -3 / Oklahoma State +3: old model Oklahoma State +3 edg
 - **Old behavior:** the model record counted and listed all logged picks, including flagged ones. The Oklahoma State pick was unflagged.
 - **Why:** the Oklahoma State pick used Oklahoma's ratings because of the CFB alias bug fixed earlier today. The user asked for the record to count only clean picks.
 - **Expected effect:** the record shows only unflagged picks, and any future flag excludes a pick automatically. Flagged rows remain in the full CSV log. A corrected play can be logged once without being blocked by a flagged row, while clean picks still cannot be logged twice.
+
+## 2026-12-29
+
+### fix: closing-line snapshots for abbreviated spread selections and fallback books
+- **What changed:** `close_lines.py` now matches spread picks using SharpAPI's home/away `selection_type`, with fallback matching for full names and NFL/NBA team-name variants. It saves the same book's current pregame main line for that side even when the line moves, ignoring alternate and live lines. If the original book has no main line, it uses the other free-tier book (DraftKings or FanDuel). New `picks/picks.csv` columns `snap_book` and `close_book` record the source of the snapshot and frozen close; the original `book` and `line` are unchanged.
+- **Why:** DraftKings listed the Ravens spread as `BAL Ravens`, while the logged pick was `Baltimore Ravens +8.5`. `update_nfl.py` recognized that selection and logged the pick, but `close_lines.py` required the full logged team name, so the new Ravens snapshot stayed empty. The older FanDuel Ravens spread had stopped updating at 2026-12-29 07:27 UTC.
+- **Verification:** six mocked test cases passed for CBB, CFB, NFL and NBA, including line moves, opposite sides, alternate lines and fallback books. The live Update Boards run [52558017742](https://github.com/BartTucker/SportsModel/actions/runs/52558017742) saved the new Ravens pick at +8.5 (-115) from DraftKings; the older FanDuel pick fell back to DraftKings and recorded that book.
