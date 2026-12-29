@@ -76,3 +76,16 @@ On the live line Clemson -3 / Oklahoma State +3: old model Oklahoma State +3 edg
 - **Old behavior:** both rows had a blank `flag`.
 - **Why:** they were logged before the NFL defense-sign fix, so their recorded edges come from the old formula.
 - **Expected effect:** the weekly review can exclude them from tuning, as with the CBB/NBA old-formula rows.
+
+## 2026-12-29
+
+### fix: pick logging ignores old_formula rows for deduplication
+- **What changed:** `save_picks()` in `picks_log.py` no longer treats rows whose `flag` contains `old_formula` as duplicates. Corrected-model plays are logged as new rows; if a new `pick_id` is already used, a unique suffix such as `|v2` is added. Existing rows are kept unchanged, and corrected picks still cannot be logged twice.
+- **Why:** the old rows blocked Clemson +10.5 and Over 140.5 at Virginia @ Clemson, Bryant +1.5, Ravens +8.5, and Ravens @ Bengals Under 51.5.
+- **Expected effect:** current plays are logged with `event_id` and get their own line snapshots and closing lines. `close_lines.py` already processes every row independently, so it needed no change. The CFB Oklahoma State +3 row was left alone.
+
+### fix: CBB team and spread matching requires the whole school name
+- **What changed:** `match_team()` in `update_cbb.py` now takes the longest alias at the start of the team name and matches only when the rest of the name is empty or is that team's mascot. Other teams return `None` and their games are not projected. Added the `boise state` alias. Spread selections use the same matching rule.
+- **Why:** substring matching read Southern Illinois as Illinois, Arizona State as Arizona, and Texas A&M-Corpus Christi and East Texas A&M as Texas.
+- **NBA:** `match_team()` in `update_nba.py` correctly maps all full NBA team names and is unchanged. NBA spread-selection matching treated "Charlotte Hornets" as "Nets" because it checked substrings; it now requires whole words.
+- **Expected effect:** CBB projections and spread picks use only the intended school's ratings and lines.
