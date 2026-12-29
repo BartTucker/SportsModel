@@ -23,8 +23,13 @@ TODO: home_score, away_score and result are left blank. SharpAPI's free-tier
 /events?status=final lists finished games but carries no scores, and scores are
 only on /gamestate, which needs a paid add-on.
 """
+import json
 import os
 import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 
 from picks_log import read_rows, write_rows, side_of, PICKS_FILE
@@ -144,6 +149,42 @@ def _find_price(rows, pick):
     return best if best is not None else fallback
 
 
+def _fetch_event_odds(event_id, market):
+    """Get one event's pregame odds when the capped league download missed them."""
+    key = os.environ.get("SHARPAPI_KEY", "")
+    if not key or not event_id or market not in MARKET_TYPES:
+        return []
+    query = urllib.parse.urlencode({
+        "sportsbook": "draftkings,fanduel",
+        "market": MARKET_TYPES[market],
+        "is_live": "false",
+    })
+    url = ("https://api.sharpapi.io/api/v1/events/"
+           + urllib.parse.quote(str(event_id), safe="") + "/odds?" + query)
+    req = urllib.request.Request(url, headers={"X-API-Key": key})
+    for attempt in range(2):
+        time.sleep(6)
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                data = json.load(resp)
+            rows = [
+                r for r in data.get("data", [])
+                if str(r.get("event_id") or "") == str(event_id)
+                and (r.get("sportsbook") or "").lower() in ("draftkings", "fanduel")
+                and not r.get("is_live")
+            ]
+            print(f"Fetched {len(rows)} event odds rows for closing-line snapshot | {event_id} | {market}")
+            return rows
+        except (urllib.error.URLError, TimeoutError, ValueError) as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code == 429 and attempt == 0:
+                print("Rate limited, waiting 20s...")
+                time.sleep(20)
+                continue
+            print(f"Could not fetch event odds for closing-line snapshot | {event_id} | {market}: {type(e).__name__}")
+            return []
+    return []
+
+
 def compute_clv(pick):
     taken = _num(pick.get("line"))
     close = _num(pick.get("close_line"))
@@ -163,6 +204,7 @@ def update_closing(league, rows, now=None):
     now = now or _now()
     picks = read_rows()
     changed = False
+    event_cache = {}
     for p in picks:
         if p.get("league") != league or p.get("close_line"):
             continue
@@ -189,7 +231,19 @@ def update_closing(league, rows, now=None):
                 changed = True
             continue
 
-        price = _find_price(rows, p)
+        pick_rows = rows
+        price = _find_price(pick_rows, p)
+        # League downloads are capped; look up missing CFB/NBA picks by event.
+        if price is None and league in ("cfb", "nba") and p.get("event_id") and p.get("market") in MARKET_TYPES:
+            cache_key = (str(p["event_id"]), p["market"])
+            if cache_key not in event_cache:
+                event_cache[cache_key] = _fetch_event_odds(p["event_id"], p["market"])
+            extra = event_cache[cache_key]
+            if extra:
+                pick_rows = list(rows) + extra
+                game_rows = _game_rows(pick_rows, p.get("game", ""))
+                price = _find_price(pick_rows, p)
+
         if price is None:
             candidates = [
                 {k: r.get(k) for k in ("sportsbook", "selection", "selection_type", "line", "is_main_line", "is_live")}
