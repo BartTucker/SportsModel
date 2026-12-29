@@ -53,11 +53,14 @@ jobs:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         run: python update_nba.py
 
+      - name: Grade finished picks from ESPN
+        run: python grade_results.py
+
       - name: Commit updated boards and picks
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add cbb/board.html cfb/board.html nfl/board.html nba/board.html picks/picks.csv
+          git add cbb/board.html cfb/board.html nfl/board.html nba/board.html picks/picks.csv picks/grading_status.json
           git diff --staged --quiet || git commit -m "Auto-update boards and log picks"
           for attempt in 1 2 3; do
             if git pull --rebase --autostash origin "$GITHUB_REF_NAME"; then

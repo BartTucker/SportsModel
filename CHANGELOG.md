@@ -4,6 +4,11 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### feat: auto-grade finished picks and show a live record
+- **What changed:** Added `grade_results.py` to the 10-minute Update Boards workflow, after the board updates and closing-line capture. It fills final scores and win/loss/push results for spreads, totals and moneylines from ESPN's free public scoreboards, including flagged picks for history. Scoreboards are cached per run, and games that cannot be matched confidently are skipped and logged.
+- **Record page:** Added a Live record section at the top of `record.html`, counting only clean picks. It shows overall and breakdown results by sport, market and grade, units at the logged odds, separate point and moneyline CLV, pending picks and the last update in Eastern time. Pick lists show result badges and CLV. The page parses quoted CSV fields, and new saved notes replace commas with semicolons.
+- **Not changed:** Model ratings, pick selection and confidence grades.
+
 ### feat: show game date and Eastern start time on all four boards
 - **What changed:** Every play card and REVIEW card on the CBB, CFB, NFL and NBA boards shows the game's date and start time next to the matchup, e.g. "Tue Dec 29 · 5:30 PM ET". The shared `start_time_html` helper converts `event_start_time` to America/New_York with `zoneinfo`, so EST and EDT are both handled. Cards with no start time show only the matchup.
 - **Not changed:** Display only. Pick selection, ordering, grades, explanations, deep links, tap behavior, mobile layout and the `picks/picks.csv` schema are unchanged.

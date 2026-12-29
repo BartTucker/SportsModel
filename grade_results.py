@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""Grade finished picks from ESPN's free public scoreboards.
+
+Only final games are graded. Flagged picks are graded too (for history); the
+record page counts only clean picks.
+"""
+import ast
+import csv
+import json
+import math
+import os
+import re
+import tempfile
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from picks_log import HEADERS, PICKS_FILE, parse_line, side_of
+
+ET = ZoneInfo("America/New_York")
+BASE_DIR = Path(__file__).resolve().parent
+STATUS_FILE = Path("picks/grading_status.json")
+ESPN = {
+    "cfb": ("football/college-football", "80", 1000),
+    "nfl": ("football/nfl", None, 1000),
+    "nba": ("basketball/nba", None, 1000),
+    "cbb": ("basketball/mens-college-basketball", "50", 500),
+}
+NOT_FINAL = {
+    "STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_POSTPONED",
+    "STATUS_ABANDONED", "STATUS_SUSPENDED", "STATUS_DELAYED",
+}
+
+
+class Skip(Exception):
+    pass
+
+
+def parse_time(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def number(value):
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return n if math.isfinite(n) else None
+
+
+def norm(name):
+    return " ".join(re.sub(r"[().,]", " ", str(name or "").lower()).split())
+
+
+_MATCHERS = {}
+
+
+def load_matcher(league):
+    """Load the board's own team matcher without importing the board script.
+
+    Board scripts require SHARPAPI_KEY at import time. Load only the data and
+    functions that match_team depends on, so grading needs no odds API key.
+    """
+    if league in _MATCHERS:
+        return _MATCHERS[league]
+    path = BASE_DIR / f"update_{league}.py"
+    tree = ast.parse(path.read_text(), filename=str(path))
+    wanted = {"match_team"}
+    definitions = {}
+    for i, node in enumerate(tree.body):
+        names = []
+        if isinstance(node, ast.FunctionDef):
+            names = [node.name]
+        elif isinstance(node, ast.Assign):
+            names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            names = [node.target.id]
+        elif (isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+              and isinstance(node.value.func, ast.Attribute)
+              and isinstance(node.value.func.value, ast.Name)):
+            names = [node.value.func.value.id]
+        for name in names:
+            definitions.setdefault(name, []).append(i)
+
+    selected = set()
+    queue = list(wanted)
+    seen = set()
+    while queue:
+        name = queue.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for i in definitions.get(name, []):
+            selected.add(i)
+            for child in ast.walk(tree.body[i]):
+                if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load):
+                    if child.id in definitions:
+                        queue.append(child.id)
+    module = ast.Module(body=[tree.body[i] for i in sorted(selected)], type_ignores=[])
+    namespace = {"re": re, "math": math}
+    exec(compile(module, str(path), "exec"), namespace)
+    if "match_team" not in namespace:
+        raise RuntimeError(f"No match_team in {path.name}")
+    _MATCHERS[league] = namespace["match_team"]
+    return _MATCHERS[league]
+
+
+def same_team(name, team, league, matcher):
+    """Whether a logged team name confidently identifies an ESPN team."""
+    n = norm(name)
+    if not n:
+        return False
+    fields = ["location", "displayName", "shortDisplayName"]
+    if league in ("nfl", "nba"):
+        fields.append("name")
+    names = [str(team[k]) for k in fields if team.get(k)]
+    key = matcher(str(name))
+    espn_key = None
+    for candidate in names:
+        espn_key = matcher(candidate)
+        if espn_key:
+            break
+    if key and espn_key:
+        return key == espn_key
+    if n in {norm(x) for x in names}:
+        return True
+    # Accept the full ESPN school/location name followed by its own nickname.
+    if team.get("location") and team.get("name"):
+        if n == norm(f"{team['location']} {team['name']}"):
+            return True
+    return False
+
+
+def fetch_scoreboard(league, day, group="default"):
+    sport, default_group, limit = ESPN[league]
+    if group == "default":
+        group = default_group
+    suffix = f"{sport}/scoreboard?dates={day}&limit={limit}"
+    if group:
+        suffix += f"&groups={group}"
+    last_error = None
+    for host in ("site.api.espn.com", "site.web.api.espn.com"):
+        url = f"https://{host}/apis/site/v2/sports/{suffix}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.load(resp)
+            if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+                raise ValueError("ESPN response has no events list")
+            return data["events"]
+        except Exception as e:
+            last_error = e
+    raise RuntimeError(f"ESPN scoreboard unavailable for {league} {day}: {last_error}")
+
+
+class Scoreboards:
+    def __init__(self, fetch=None):
+        self.fetch = fetch or fetch_scoreboard
+        self.cache = {}
+
+    def get(self, league, day, group="default"):
+        key = (league, day, group)
+        if key not in self.cache:
+            try:
+                self.cache[key] = self.fetch(league, day, group)
+            except Exception as e:
+                self.cache[key] = e
+        value = self.cache[key]
+        if isinstance(value, Exception):
+            raise Skip(str(value))
+        return value
+
+
+def candidates(events, start, away, home, league, matcher):
+    direct, reversed_ = {}, {}
+    day = start.astimezone(ET).date()
+    for i, event in enumerate(events):
+        competitions = event.get("competitions") or []
+        if not competitions:
+            continue
+        comp = competitions[0]
+        espn_start = parse_time(comp.get("date") or event.get("date"))
+        if espn_start is None or espn_start.astimezone(ET).date() != day:
+            continue
+        sides = {c.get("homeAway"): c for c in comp.get("competitors") or []}
+        if not sides.get("home") or not sides.get("away"):
+            continue
+        eh = sides["home"].get("team") or {}
+        ea = sides["away"].get("team") or {}
+        ident = str(event.get("id") or i)
+        if same_team(away, ea, league, matcher) and same_team(home, eh, league, matcher):
+            direct[ident] = (event, comp, sides)
+        elif same_team(away, eh, league, matcher) and same_team(home, ea, league, matcher):
+            reversed_[ident] = (event, comp, sides)
+    return list(direct.values()), list(reversed_.values())
+
+
+def find_game(boards, league, start, away, home, matcher):
+    day = start.astimezone(ET).strftime("%Y%m%d")
+    direct, reverse = candidates(boards.get(league, day), start, away, home, league, matcher)
+    if not direct and not reverse and league == "cfb":
+        # FCS games are not always included in the FBS scoreboard.
+        direct, reverse = candidates(boards.get(league, day, "81"), start, away, home, league, matcher)
+    if len(direct) > 1 or (direct and reverse):
+        raise Skip("multiple matching ESPN games")
+    if len(direct) == 1:
+        return direct[0]
+    if reverse:
+        raise Skip("logged away/home order is reversed compared with ESPN")
+    raise Skip("no confident ESPN match for date and both teams")
+
+
+def is_final(event, comp):
+    statuses = [
+        (comp.get("status") or {}).get("type") or {},
+        (event.get("status") or {}).get("type") or {},
+    ]
+    if any(s.get("name") in NOT_FINAL for s in statuses):
+        return False
+    return any(s.get("name") == "STATUS_FINAL" or s.get("completed") is True for s in statuses)
+
+
+def score(competitor):
+    raw = competitor.get("score")
+    if isinstance(raw, dict):
+        raw = raw.get("value")
+    n = number(raw)
+    if n is None or n < 0 or not n.is_integer():
+        raise Skip("missing or invalid final score")
+    return int(n)
+
+
+def outcome(diff):
+    if abs(diff) < 1e-9:
+        return "push"
+    return "win" if diff > 0 else "loss"
+
+
+def taken_line(row):
+    line = number(row.get("line"))
+    parsed = number(parse_line(row.get("pick", "")))
+    if line is None:
+        line = parsed
+    elif parsed is not None and abs(line - parsed) > 1e-9:
+        raise Skip("line column disagrees with the line in the pick")
+    if line is None:
+        raise Skip("missing or invalid line")
+    return line
+
+
+def grade_row(row, sides, league, matcher):
+    home_score = score(sides["home"])
+    away_score = score(sides["away"])
+    market = row.get("market", "")
+    pick = (row.get("pick") or "").strip()
+    away, home = [p.strip() for p in row["game"].split(" @ ")]
+
+    if market == "Total":
+        side = side_of(market, pick).lower()
+        if side not in ("over", "under"):
+            raise Skip("unrecognized total selection")
+        total = home_score + away_score
+        line = taken_line(row)
+        return home_score, away_score, outcome(total - line if side == "over" else line - total)
+
+    if market not in ("Spread", "Moneyline"):
+        raise Skip(f"unrecognized market {market!r}")
+    side = side_of(market, pick)
+    if not side:
+        raise Skip("missing pick selection")
+
+    matches = [s for s, logged in (("away", away), ("home", home)) if norm(side) == norm(logged)]
+    if not matches:
+        matches = [
+            s for s in ("away", "home")
+            if same_team(side, sides[s].get("team") or {}, league, matcher)
+        ]
+    if len(matches) != 1:
+        raise Skip("pick does not confidently identify one team")
+    if matches[0] == "home":
+        margin = home_score - away_score
+    else:
+        margin = away_score - home_score
+
+    if market == "Spread":
+        return home_score, away_score, outcome(margin + taken_line(row))
+    # A tied NFL game is a push for moneyline bets; otherwise win or loss.
+    return home_score, away_score, outcome(margin)
+
+
+def grade_rows(rows, now=None, boards=None):
+    now = now or datetime.now(timezone.utc)
+    boards = boards or Scoreboards()
+    graded = 0
+    skipped = 0
+    for row in rows:
+        if (row.get("result") or "").strip():
+            continue
+        label = f"{row.get('league', '')} | {row.get('game', '')} | {row.get('pick', '')}"
+        try:
+            start = parse_time(row.get("event_start_time"))
+            if start is None:
+                raise Skip("missing or invalid event start time")
+            if start >= now:
+                continue
+            league = (row.get("league") or "").strip().lower()
+            if league not in ESPN:
+                raise Skip("unsupported league")
+            parts = (row.get("game") or "").split(" @ ")
+            if len(parts) != 2 or not all(p.strip() for p in parts):
+                raise Skip("game is not in Away @ Home format")
+            away, home = (p.strip() for p in parts)
+            matcher = load_matcher(league)
+            if norm(away) == norm(home):
+                raise Skip("away and home teams are identical")
+            event, comp, sides = find_game(boards, league, start, away, home, matcher)
+            if not is_final(event, comp):
+                status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+                print(f"Pending grading {label} | {status.get('name') or 'not final'}")
+                continue
+            home_score, away_score, result = grade_row(row, sides, league, matcher)
+        except Skip as e:
+            skipped += 1
+            print(f"Skipped grading {label} | {e}")
+            continue
+        row["home_score"] = str(home_score)
+        row["away_score"] = str(away_score)
+        row["result"] = result
+        graded += 1
+        print(f"Graded {label} | away {away_score} home {home_score} | {result}")
+    print(f"Grading: {graded} graded; {skipped} skipped; {len(boards.cache)} scoreboard(s) requested")
+    return graded
+
+
+def atomic_write(path, text):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=path.name + ".", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", newline="", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def main(now=None, boards=None):
+    import io
+
+    now = now or datetime.now(timezone.utc)
+    if not PICKS_FILE.exists():
+        print("No picks file; nothing to grade")
+        return
+    with PICKS_FILE.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        headers = list(reader.fieldnames or [])
+        rows = list(reader)
+    if not headers:
+        print("Empty picks file; nothing to grade")
+        return
+    if any(None in row for row in rows):
+        raise ValueError("picks.csv contains rows with extra fields; not rewriting it")
+    for h in HEADERS:
+        if h not in headers:
+            headers.append(h)
+
+    graded = grade_rows(rows, now=now, boards=boards)
+    if graded:
+        buf = io.StringIO(newline="")
+        writer = csv.DictWriter(buf, fieldnames=headers)
+        writer.writeheader()
+        for row in rows:
+            note = row.get("note") or ""
+            row["note"] = " ".join(note.replace(",", ";").splitlines())
+            writer.writerow(row)
+        atomic_write(PICKS_FILE, buf.getvalue())
+    atomic_write(STATUS_FILE, json.dumps({
+        "updated_at": now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "graded": graded,
+    }) + "\n")
+
+
+if __name__ == "__main__":
+    main()

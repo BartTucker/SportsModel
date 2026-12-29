@@ -5,26 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <title>Model Record</title>
   <style>
-    :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; }
+    :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; --red:#f87171; --amber:#fbbf24; }
     * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:16px; max-width:640px; margin:0 auto; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:16px; max-width:860px; margin:0 auto; }
     h1 { font-size:1.3rem; font-weight:600; margin-bottom:6px; }
+    h3 { font-size:0.92rem; font-weight:600; margin-top:18px; }
     .sub { color:var(--muted); font-size:0.82rem; margin-bottom:20px; }
     .stat { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
     .stat h2 { font-size:1rem; margin-bottom:4px; }
     .num { font-size:1.8rem; font-weight:700; color:var(--green); }
     .muted { color:var(--muted); font-size:0.8rem; }
     table { width:100%; border-collapse:collapse; font-size:0.85rem; margin-top:8px; }
-    th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--border); }
+    th, td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--border); vertical-align:top; }
     th { color:var(--muted); font-weight:500; }
     a { color:var(--muted); }
     footer { margin-top:24px; font-size:0.72rem; color:var(--muted); text-align:center; }
+    .metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:12px 0; }
+    .metric { border:1px solid var(--border); border-radius:8px; padding:10px; }
+    .metric .value { font-size:1.35rem; font-weight:700; margin-top:2px; }
+    .scroll { overflow-x:auto; }
+    .scroll table { min-width:600px; }
+    .scroll.recent table { min-width:0; }
+    .badge { display:inline-block; min-width:24px; text-align:center; border-radius:5px; padding:1px 6px; font-size:0.75rem; font-weight:700; background:#2a2e38; color:var(--text); }
+    .badge.win { background:#123d30; color:var(--green); }
+    .badge.loss { background:#452020; color:var(--red); }
+    .badge.push { background:#443719; color:var(--amber); }
+    .badge.pending { color:var(--muted); font-weight:500; }
+    .negative { color:var(--red); }
+    .positive { color:var(--green); }
   </style>
 </head>
 <body>
   <h1>Model Record</h1>
   <p class="sub">Every clean green play the boards have shown. Updated automatically.</p>
   <p style="margin-bottom:16px;"><a href="index.html">← All boards</a></p>
+
+  <section class="stat" id="liveRecord">
+    <h2>Live record</h2>
+    <div id="live"><span class="muted">Loading…</span></div>
+  </section>
+
+  <div class="stat">
+    <h2>Latest results</h2>
+    <div id="latest" class="muted">Loading…</div>
+  </div>
+
+  <div class="stat">
+    <h2>Recent picks</h2>
+    <div id="recent" class="muted">Loading…</div>
+  </div>
 
   <div class="stat">
     <h2>Total picks logged</h2>
@@ -38,67 +67,242 @@
     <div id="byLeague">Loading…</div>
   </div>
 
-  <div class="stat">
-    <h2>Recent picks</h2>
-    <div id="recent" class="muted">Loading…</div>
-  </div>
-
   <footer>
     Full log: <a href="picks/picks.csv">picks/picks.csv</a><br>
-    Results (wins/losses vs closing line) will be added once games finish.
+    Results are graded from ESPN final scores after each board update.
   </footer>
 
   <script>
+    function parseCSV(text) {
+      text = String(text || '').replace(/^\uFEFF/, '');
+      const records = [];
+      let row = [], field = '', quoted = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (quoted) {
+          if (c === '"') {
+            if (text[i + 1] === '"') { field += '"'; i++; }
+            else quoted = false;
+          } else field += c;
+        } else if (c === '"' && field === '') {
+          quoted = true;
+        } else if (c === ',') {
+          row.push(field); field = '';
+        } else if (c === '\n' || c === '\r') {
+          if (c === '\r' && text[i + 1] === '\n') i++;
+          row.push(field); records.push(row);
+          row = []; field = '';
+        } else {
+          field += c;
+        }
+      }
+      if (quoted) throw new Error('Unclosed quoted CSV field');
+      if (field !== '' || row.length) { row.push(field); records.push(row); }
+      const nonempty = records.filter(r => !(r.length === 1 && r[0] === ''));
+      if (!nonempty.length) return [];
+      const headers = nonempty[0].map(h => h.trim());
+      return nonempty.slice(1).map(vals => {
+        const obj = {};
+        headers.forEach((h, i) => { obj[h] = vals[i] || ''; });
+        return obj;
+      });
+    }
+
+    function esc(value) {
+      return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({
+        '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+      })[c]);
+    }
+    function num(value) {
+      if (value == null || String(value).trim() === '') return null;
+      const n = Number(value);
+      return Number.isFinite(n) ? n : null;
+    }
+    function resultOf(r) {
+      const v = String(r.result || '').trim().toLowerCase();
+      return ({w:'win', win:'win', l:'loss', loss:'loss', p:'push', push:'push'})[v] || '';
+    }
+    function signed(n, digits = 2) {
+      if (n == null) return '—';
+      const v = Number(n.toFixed(digits));
+      return (v > 0 ? '+' : '') + v.toFixed(digits);
+    }
+    function pct(a, b) { return b ? (100 * a / b).toFixed(1) + '%' : '—'; }
+    function average(values) {
+      return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+    }
+    function et(value) {
+      if (!value) return '—';
+      const d = new Date(value);
+      if (Number.isNaN(d.getTime())) return '—';
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone:'America/New_York', month:'short', day:'numeric', year:'numeric',
+        hour:'numeric', minute:'2-digit'
+      }).format(d) + ' ET';
+    }
+
+    function summarize(rows) {
+      const s = {w:0, l:0, p:0, pending:0, units:0, missingOdds:0, clv:[], points:[], ml:[]};
+      rows.forEach(r => {
+        const result = resultOf(r);
+        if (result === 'win') {
+          s.w++;
+          const odds = num(r.odds);
+          if (odds !== null && odds !== 0) s.units += odds > 0 ? odds / 100 : 100 / Math.abs(odds);
+          else s.missingOdds++;
+        } else if (result === 'loss') {
+          s.l++; s.units -= 1;
+        } else if (result === 'push') {
+          s.p++;
+        } else {
+          s.pending++;
+        }
+        const clv = num(r.clv);
+        if (clv !== null) {
+          s.clv.push(clv);
+          if (r.market === 'Moneyline') s.ml.push(clv);
+          else s.points.push(clv);
+        }
+      });
+      s.record = s.w + '-' + s.l + '-' + s.p;
+      s.winPct = pct(s.w, s.w + s.l);
+      s.beat = s.clv.filter(v => v > 0).length;
+      s.avgPoints = average(s.points);
+      s.avgMl = average(s.ml);
+      return s;
+    }
+
+    const GRADES = ['A+','A','A-','B+','B','B-','C+','C','C-'];
+    function gradeOf(r) {
+      const g = String(r.grade || '').trim().toUpperCase();
+      return GRADES.includes(g) ? g : 'Ungraded';
+    }
+    function clvText(value, count, unit) {
+      return count ? signed(value) + ' ' + unit : '—';
+    }
+    function unitsHTML(s) {
+      const v = Number(s.units.toFixed(2));
+      return '<span class="' + (v < 0 ? 'negative' : v > 0 ? 'positive' : '') + '">' + signed(s.units) + 'u</span>';
+    }
+    function metric(label, value, detail) {
+      return '<div class="metric"><div class="muted">' + label + '</div><div class="value">' + value +
+        '</div><div class="muted">' + (detail || '') + '</div></div>';
+    }
+
+    function breakdown(title, label, rows, groups, keyFn) {
+      let html = '<h3>' + title + '</h3><div class="scroll"><table><thead><tr><th>' + label +
+        '</th><th>W-L-P</th><th>Win %</th><th>Units</th><th>Pending</th><th>Beat close</th>' +
+        '<th>Avg CLV (pts)</th><th>Avg ML CLV (pp)</th></tr></thead><tbody>';
+      groups.forEach(g => {
+        const subset = rows.filter(r => keyFn(r) === g);
+        const s = summarize(subset);
+        html += '<tr><td>' + esc(g) + '</td><td>' + s.record + '</td><td>' + s.winPct + '</td><td>' +
+          unitsHTML(s) + '</td><td>' + s.pending + '</td><td>' + pct(s.beat, s.clv.length) +
+          '</td><td>' + (s.points.length ? signed(s.avgPoints) : '—') + '</td><td>' +
+          (s.ml.length ? signed(s.avgMl) : '—') + '</td></tr>';
+      });
+      return html + '</tbody></table></div>';
+    }
+
+    function badge(r) {
+      const result = resultOf(r);
+      if (!result) return '<span class="badge pending">Pending</span>';
+      const letter = {win:'W', loss:'L', push:'P'}[result];
+      return '<span class="badge ' + result + '" title="' + result + '">' + letter + '</span>';
+    }
+
+    function picksTable(rows) {
+      if (!rows.length) return '<div class="muted">No picks yet.</div>';
+      let html = '<div class="scroll recent"><table><thead><tr><th>Pick</th><th>Result</th><th>CLV</th></tr></thead><tbody>';
+      rows.forEach(r => {
+        const clv = num(r.clv);
+        const clvLabel = clv === null ? '—' : signed(clv) + (r.market === 'Moneyline' ? ' pp' : ' pts');
+        const hasScore = resultOf(r) && num(r.away_score) !== null && num(r.home_score) !== null;
+        const parts = String(r.game || '').split(' @ ');
+        const final = hasScore && parts.length === 2
+          ? '<div class="muted">Final: ' + esc(parts[0]) + ' ' + esc(r.away_score) + ', ' + esc(parts[1]) + ' ' + esc(r.home_score) + '</div>'
+          : '';
+        html += '<tr><td><strong>' + esc(r.pick) + '</strong> ' +
+          (r.grade ? '<span class="muted">(' + esc(r.grade) + ')</span>' : '') +
+          '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) +
+          ' · ' + esc(r.game) + '</div><div class="muted">' + et(r.event_start_time || r.timestamp_utc) +
+          '</div>' + final + '</td><td>' + badge(r) + '</td><td>' + clvLabel + '</td></tr>';
+      });
+      return html + '</tbody></table></div>';
+    }
+
+    function renderRecord(allRows, updatedAt) {
+      const rows = allRows.filter(r => !(r.flag || '').trim());
+      const excluded = allRows.length - rows.length;
+      document.getElementById('total').textContent = rows.length;
+      document.getElementById('excluded').textContent = excluded
+        ? excluded + ' earlier ' + (excluded === 1 ? 'pick' : 'picks') + ' excluded (flagged as invalid or logged before model fixes)'
+        : '';
+
+      const s = summarize(rows);
+      let html = '<p class="muted">Clean picks only · ' + s.pending + ' pending · Last updated: ' + esc(et(updatedAt)) + '</p>';
+      html += '<div class="metrics">';
+      html += metric('Overall W-L-P', s.record, (s.w + s.l + s.p) + ' graded picks');
+      html += metric('Win %', s.winPct, 'Excludes pushes');
+      html += metric('Units', unitsHTML(s), '1u risked per pick at logged odds');
+      html += metric('Pending', String(s.pending), 'Logged; not yet final');
+      html += metric('Beat closing line', pct(s.beat, s.clv.length), s.beat + ' of ' + s.clv.length + ' picks with a closing line');
+      html += metric('Avg CLV: spread/total', clvText(s.avgPoints, s.points.length, 'pts'), s.points.length + ' picks');
+      html += metric('Avg CLV: moneyline', clvText(s.avgMl, s.ml.length, 'pp'), s.ml.length + ' picks; implied-probability points');
+      html += '</div>';
+      if (s.missingOdds) html += '<p class="muted">' + s.missingOdds + ' winning pick(s) had no valid odds and are not included in units.</p>';
+
+      const sports = ['CBB','NFL','NBA','CFB'];
+      rows.forEach(r => {
+        const lg = String(r.league || '').toUpperCase();
+        if (lg && !sports.includes(lg)) sports.push(lg);
+      });
+      html += breakdown('By sport', 'Sport', rows, sports, r => String(r.league || '').toUpperCase());
+      html += breakdown('By market', 'Market', rows, ['Spread','Total','Moneyline'], r => r.market);
+      html += breakdown('By grade', 'Grade', rows, GRADES.concat(['Ungraded']), gradeOf);
+      html += '<p class="muted" style="margin-top:10px;">CLV: pts = points for spreads and totals; pp = implied-probability percentage points for moneylines. Positive CLV beat the closing line.</p>';
+      document.getElementById('live').innerHTML = html;
+
+      const by = {};
+      rows.forEach(r => { by[r.league] = (by[r.league] || 0) + 1; });
+      let lghtml = '<table><tr><th>League</th><th>Picks</th></tr>';
+      for (const [lg, n] of Object.entries(by).sort((a,b) => b[1]-a[1])) {
+        lghtml += '<tr><td>' + esc(lg.toUpperCase()) + '</td><td>' + n + '</td></tr>';
+      }
+      document.getElementById('byLeague').innerHTML = lghtml + '</table>';
+
+      const time = v => { const t = Date.parse(v || ''); return Number.isNaN(t) ? 0 : t; };
+      const indexed = rows.map((r, i) => ({r, i}));
+      const recent = indexed.slice().sort((a,b) =>
+        time(b.r.timestamp_utc) - time(a.r.timestamp_utc) || b.i - a.i).slice(0, 12).map(x => x.r);
+      const latest = indexed.filter(x => resultOf(x.r)).sort((a,b) =>
+        time(b.r.event_start_time) - time(a.r.event_start_time) || b.i - a.i).slice(0, 12).map(x => x.r);
+      document.getElementById('recent').innerHTML = picksTable(recent);
+      document.getElementById('latest').innerHTML = picksTable(latest);
+    }
+
     async function load() {
       try {
-        const res = await fetch('picks/picks.csv?v=' + Date.now());
+        const [res, statusRes] = await Promise.all([
+          fetch('picks/picks.csv?v=' + Date.now(), {cache:'no-store'}),
+          fetch('picks/grading_status.json?v=' + Date.now(), {cache:'no-store'}).catch(() => null)
+        ]);
         if (!res.ok) throw new Error('no file');
         const text = await res.text();
-        const lines = text.trim().split('\n');
-        if (lines.length < 2) throw new Error('empty');
-        const headers = lines[0].split(',');
-        const rows = lines.slice(1).map(line => {
-          const vals = line.split(',');
-          const obj = {};
-          headers.forEach((h, i) => obj[h] = vals[i] || '');
-          return obj;
-        });
-
-        const clean = rows.filter(r => !(r.flag || '').trim());
-        const excluded = rows.length - clean.length;
-        rows.splice(0, rows.length, ...clean);
-
-        document.getElementById('total').textContent = rows.length;
-        document.getElementById('excluded').textContent = excluded
-          ? excluded + ' earlier ' + (excluded === 1 ? 'pick' : 'picks') + ' excluded (flagged as invalid or logged before model fixes)'
-          : '';
-
-        const by = {};
-        rows.forEach(r => {
-          by[r.league] = (by[r.league] || 0) + 1;
-        });
-        let html = '<table><tr><th>League</th><th>Picks</th></tr>';
-        for (const [lg, n] of Object.entries(by).sort((a,b) => b[1]-a[1])) {
-          html += `<tr><td>${lg.toUpperCase()}</td><td>${n}</td></tr>`;
+        let updatedAt = res.headers.get('Last-Modified');
+        if (statusRes && statusRes.ok) {
+          try {
+            const status = await statusRes.json();
+            if (status.updated_at) updatedAt = status.updated_at;
+          } catch (_) { /* Use the CSV's Last-Modified header. */ }
         }
-        html += '</table>';
-        document.getElementById('byLeague').innerHTML = html;
-
-        const recent = rows.slice(-8).reverse();
-        let rhtml = '<table><tr><th>Time</th><th>League</th><th>Pick</th></tr>';
-        recent.forEach(r => {
-          const t = (r.timestamp_utc || '').slice(5,16).replace('T',' ');
-          rhtml += `<tr><td>${t}</td><td>${(r.league||'').toUpperCase()}</td><td>${r.pick || ''}</td></tr>`;
-        });
-        rhtml += '</table>';
-        document.getElementById('recent').innerHTML = rhtml;
+        renderRecord(parseCSV(text), updatedAt);
       } catch (e) {
-        document.getElementById('total').textContent = '0';
-        document.getElementById('byLeague').textContent = 'No picks logged yet. The next board update will start the record.';
-        document.getElementById('recent').textContent = '';
+        document.getElementById('live').innerHTML = '<div class="muted">Could not load the record. Try refreshing the page.</div>';
       }
     }
     load();
+    setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
   </script>
 </body>
 </html>
