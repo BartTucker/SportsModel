@@ -11,9 +11,9 @@
     header { margin-bottom:16px; }
     h1 { font-size:1.25rem; font-weight:600; }
     .meta { color:var(--muted); font-size:0.78rem; margin-top:3px; }
-    .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
-    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; text-decoration:none; display:block; }
-    .pick:hover { text-decoration:underline; }
+    .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; display:block; text-decoration:none; color:inherit; }
+    .play:active { opacity:0.85; }
+    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
     .empty { text-align:center; color:var(--muted); padding:30px 10px; }
@@ -24,20 +24,20 @@
 <body>
   <header>
     <h1>NFL – Numbers You Can Bet</h1>
-    <div class="meta">Updated 2026-12-29 04:19 UTC · Tap the green text to open the book</div>
+    <div class="meta">Updated 2026-12-29 04:21 UTC · Tap anywhere on the card to open the book</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
-<div class="play">
-  <a class="pick" href="https://api.sharpapi.io/api/v1/deeplink/51861687829504?state=pa" target="_blank" rel="noopener">Baltimore Ravens +7.5 (-105) @fanduel</a>
+<a class="play" href="https://api.sharpapi.io/api/v1/deeplink/51861687829504?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Baltimore Ravens +7.5 (-105) @fanduel</div>
   <div class="game">Baltimore Ravens @ Cincinnati Bengals</div>
   <div class="details">Spread · Model edge ~5.0 pts · Model fair ~-2.5</div>
-</div><div class="play">
-  <a class="pick" href="https://api.sharpapi.io/api/v1/deeplink/45742408886887?state=pa" target="_blank" rel="noopener">Under 51.5 (-104) @draftkings</a>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/45742408886887?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Under 51.5 (-104) @draftkings</div>
   <div class="game">Baltimore Ravens @ Cincinnati Bengals</div>
   <div class="details">Total · Model edge ~3.0 pts · Model total 48.5</div>
-</div>
+</a>
   <footer>
-    Green text is a link. Tap it to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
+    Tap anywhere on a card to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
     Ratings are early/rough and will improve.
   </footer>
 </body>
