@@ -2,12 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Sports Boards" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <title>Sports Model Boards</title>
   <style>
     :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; }
     * { box-sizing:border-box; margin:0; padding:0; }
-    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:20px; max-width:480px; margin:0 auto; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:20px; max-width:480px; margin:0 auto; padding-top:max(20px, env(safe-area-inset-top)); }
     h1 { font-size:1.4rem; font-weight:600; margin-bottom:6px; }
     .sub { color:var(--muted); font-size:0.85rem; margin-bottom:28px; }
     .card { display:block; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:14px; text-decoration:none; color:inherit; }
@@ -42,7 +47,8 @@
   </a>
 
   <footer>
-    Free static site · Updates via GitHub Actions · No Kalshi data
+    Free static site · Add to Home Screen for app view<br>
+    Updates via GitHub Actions · No Kalshi data
   </footer>
 </body>
 </html>
