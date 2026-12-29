@@ -6,6 +6,7 @@ import os
 import json
 import urllib.request
 import time
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -146,9 +147,10 @@ def build_recs(rows):
 
         home_spread = away_spread = None
         for (sel, line), p in mkts.get("point_spread", {}).items():
-            if home_key and home_key.lower() in sel.lower():
+            # Whole words only: "nets" must not match "hornets".
+            if home_key and re.search(r"\b" + re.escape(home_key.lower()) + r"\b", sel.lower()):
                 home_spread = p
-            elif away_key and away_key.lower() in sel.lower():
+            elif away_key and re.search(r"\b" + re.escape(away_key.lower()) + r"\b", sel.lower()):
                 away_spread = p
 
         if home_spread and home_spread.get("line") is not None:
