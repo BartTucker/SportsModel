@@ -287,3 +287,5 @@ if __name__ == "__main__":
     recs = build_recs(rows)
     write_html(recs)
     save_picks("nba", "nba-v1", recs)
+    from close_lines import update_closing
+    update_closing("nba", rows)
