@@ -4,6 +4,9 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### fix: backfill letter grades for earlier clean picks
+- 2026-12-29: Filled empty letter grades for 5 clean picks (3 with results, 2 pending) from their logged edges using the existing `grade_for()` scale; flagged picks were left unchanged.
+
 ### feat: expand the overall record into a list of picks
 - **What changed:** On `record.html`, clicking the overall W-L-P in Live record opens every graded clean pick, newest first. Green dots mark wins, red dots losses and gray dots pushes. Each pick shows its Eastern start time, league, game, line and odds, grade, final score and CLV when available. Pending picks are in a separate collapsed group; flagged picks remain excluded.
 
