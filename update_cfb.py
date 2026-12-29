@@ -173,7 +173,8 @@ def build_recs(rows):
         key = (sel, line)
         current = events[name][mt].get(key)
         if current is None or odds > current["odds"]:
-            events[name][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "id": oid, "sel": sel}
+            events[name][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "id": oid, "sel": sel,
+                                     "event_id": r.get("event_id") or "", "event_start_time": r.get("event_start_time") or ""}
 
     recs = []
     for name, mkts in sorted(events.items()):
@@ -204,7 +205,10 @@ def build_recs(rows):
                     "edge": round(edge, 1),
                     "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
                     "deep_link": home_spread["deep_link"],
-                    "id": home_spread.get("id")
+                    "id": home_spread.get("id"),
+                    "line": home_spread["line"], "side": home_full,
+                    "event_id": home_spread.get("event_id", ""),
+                    "event_start_time": home_spread.get("event_start_time", ""),
                 })
             elif edge <= -2.0 and away_spread:
                 recs.append({
@@ -214,7 +218,10 @@ def build_recs(rows):
                     "edge": round(-edge, 1),
                     "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
                     "deep_link": away_spread["deep_link"],
-                    "id": away_spread.get("id")
+                    "id": away_spread.get("id"),
+                    "line": away_spread["line"], "side": away_full,
+                    "event_id": away_spread.get("event_id", ""),
+                    "event_start_time": away_spread.get("event_start_time", ""),
                 })
 
         over = under = None
@@ -232,7 +239,10 @@ def build_recs(rows):
                     "pick": f"Over {bt}", "odds": over["odds"], "book": over["book"],
                     "edge": round(mt - bt, 1), "note": f"Model total {mt}",
                     "deep_link": over["deep_link"],
-                    "id": over.get("id")
+                    "id": over.get("id"),
+                    "line": bt, "side": "Over",
+                    "event_id": over.get("event_id", ""),
+                    "event_start_time": over.get("event_start_time", ""),
                 })
             elif mt <= bt - 3.0:
                 recs.append({
@@ -240,13 +250,16 @@ def build_recs(rows):
                     "pick": f"Under {bt}", "odds": under["odds"], "book": under["book"],
                     "edge": round(bt - mt, 1), "note": f"Model total {mt}",
                     "deep_link": under["deep_link"],
-                    "id": under.get("id")
+                    "id": under.get("id"),
+                    "line": bt, "side": "Under",
+                    "event_id": under.get("event_id", ""),
+                    "event_start_time": under.get("event_start_time", ""),
                 })
 
     recs.sort(key=lambda x: -x["edge"])
     return recs
 
-def write_html(recs):
+def write_html(recs, review=()):
     def fmt(n):
         return f"+{n}" if n > 0 else str(n)
 
@@ -269,6 +282,9 @@ def write_html(recs):
     .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
+    .review { border:1px dashed var(--amber); }
+    .review .pick { color:var(--amber); }
+    .review-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
     .empty { text-align:center; color:var(--muted); padding:30px 10px; }
     footer { margin-top:18px; font-size:0.72rem; color:var(--muted); text-align:center; }
     a { color:var(--muted); }
@@ -300,6 +316,14 @@ def write_html(recs):
   <div class="game">{r["game"]}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
 </a>'''
+    if review:
+        html += '<div class="review-title">Held for review · edge over 15 pts (total) or 10 pts (spread) · not logged</div>'
+        for r in review:
+            html += f'<div class="play review">'
+            html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>'
+            html += f'<div class="game">{r["game"]}</div>'
+            html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>'
+            html += '</div>'
     html += """
   <footer>
     Tap anywhere on a card to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
@@ -316,5 +340,9 @@ if __name__ == "__main__":
     Path("cfb").mkdir(exist_ok=True)
     rows = fetch_odds()
     recs = build_recs(rows)
-    write_html(recs)
+    from picks_log import split_review
+    recs, review = split_review(recs)
+    write_html(recs, review)
     save_picks("cfb", "cfb-v1", recs)
+    from close_lines import update_closing
+    update_closing("cfb", rows)
