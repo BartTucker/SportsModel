@@ -120,3 +120,14 @@ On the live line Clemson -3 / Oklahoma State +3: old model Oklahoma State +3 edg
 - **What changed:** CBB, NBA, NFL and CFB boards now show a short muted explanation under every play and every REVIEW card. The shared `pick_reasoning.py` builds it from the model's projection, market line, offense and defense ratings, pace (basketball), and the home edge applied to spreads. New picks save the same explanation in the existing `note` column of `picks/picks.csv`; existing rows are unchanged.
 - **Why:** show why the model likes each pick. Projections, pick selection, deep links and tappable cards are unchanged.
 - **Verification:** all scripts compile, and mocked renders across all four boards confirmed unchanged picks and links, explanations of at most 200 characters, and preservation of existing log rows.
+
+## 2026-12-29
+
+### fix: fetch all pregame main spread and total odds
+- **What changed:** update_cfb.py, update_cbb.py, update_nba.py and update_nfl.py now request only pregame main-line spreads and totals from DraftKings and FanDuel, with 200 rows per page. They follow SharpAPI cursor pagination for up to 10 pages, keep the 6-second pause between pages and existing rate-limit retries, and warn if data remains unfetched. CFB logs which downloaded games can be evaluated.
+- **Why:** recent runs reached every script's previous download cap (CFB 300 rows, CBB 150, NBA 150, NFL 250), leaving later games such as Oklahoma State @ Clemson and Houston @ Oregon out of the CFB projections.
+
+### fix: queue board updates and retry pushes after concurrent commits
+- **What changed:** Update Boards uses a concurrency group so overlapping runs queue without cancelling the active run. Before pushing, the workflow pulls with rebase and autostash, then pushes. It tries up to 3 times, waiting 5 seconds between attempts, and aborts a conflicted rebase without force-pushing.
+- **Why:** run 52559458291 failed to push because another commit landed on main during the run. The schedule and secret references are unchanged.
+- **Verification:** all four scripts compile, the workflow YAML is valid, and mocked pagination tests and local Git tests for concurrent commits, conflicts, and no-change runs pass.
