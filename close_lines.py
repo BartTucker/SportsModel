@@ -185,6 +185,35 @@ def _fetch_event_odds(event_id, market):
     return []
 
 
+def _fallback_total(rows, pick):
+    """NBA total closest to even odds when no pregame main total is marked."""
+    if pick.get("league") != "nba" or pick.get("market") != "Total":
+        return None
+    game = [r for r in _game_rows(rows, pick.get("game", ""))
+            if r.get("market_type") == "total_points" and not r.get("is_live")]
+    if any(r.get("is_main_line") for r in game):
+        return None
+    side = side_of("Total", pick.get("pick", "")).lower()
+    book = (pick.get("book") or "").lower()
+    choices = []
+    for r in game:
+        rbook = (r.get("sportsbook") or "").lower()
+        if rbook not in ("draftkings", "fanduel"):
+            continue
+        sel = _norm(r.get("selection"))
+        if sel != side and _norm(r.get("selection_type")) != side:
+            continue
+        line = _num(r.get("line"))
+        odds = _num(r.get("odds_american"))
+        if line is None or odds is None or not (float("-inf") < line < float("inf")):
+            continue
+        if not (float("-inf") < odds < float("inf")) or odds == 0:
+            continue
+        prob = 100 / (odds + 100) if odds > 0 else -odds / (-odds + 100)
+        choices.append(((rbook != book, abs(prob - 0.5), line, rbook), r))
+    return min(choices, key=lambda x: x[0])[1] if choices else None
+
+
 def compute_clv(pick):
     taken = _num(pick.get("line"))
     close = _num(pick.get("close_line"))
@@ -244,6 +273,8 @@ def update_closing(league, rows, now=None):
                 game_rows = _game_rows(pick_rows, p.get("game", ""))
                 price = _find_price(pick_rows, p)
 
+        if price is None:
+            price = _fallback_total(pick_rows, p)
         if price is None:
             candidates = [
                 {k: r.get(k) for k in ("sportsbook", "selection", "selection_type", "line", "is_main_line", "is_live")}
