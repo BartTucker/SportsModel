@@ -72,7 +72,10 @@ def save_picks(league, model_version, recs):
     PICKS_FILE.parent.mkdir(exist_ok=True)
     rows = read_rows()
     existing = set()
+    used_ids = {row.get("pick_id", "") for row in rows}
     for row in rows:
+        if "old_formula" in (row.get("flag") or ""):
+            continue  # allow the corrected model to log this play again
         existing |= _keys(row.get("league", ""), row)
 
     new_rows = []
@@ -90,8 +93,17 @@ def save_picks(league, model_version, recs):
         line = r.get("line")
         if line is None or line == "":
             line = parse_line(r["pick"])
+        pick_id = make_pick_id(league, r)
+        if pick_id in used_ids:
+            base_id = pick_id
+            version = 2
+            pick_id = f"{base_id}|v{version}"
+            while pick_id in used_ids:
+                version += 1
+                pick_id = f"{base_id}|v{version}"
+        used_ids.add(pick_id)
         new_rows.append({
-            "pick_id": make_pick_id(league, r),
+            "pick_id": pick_id,
             "model_version": model_version,
             "league": league,
             "game": r["game"],
