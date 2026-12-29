@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>Sports Model Boards</title>
+  <style>
+    :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:20px; max-width:480px; margin:0 auto; }
+    h1 { font-size:1.4rem; font-weight:600; margin-bottom:6px; }
+    .sub { color:var(--muted); font-size:0.85rem; margin-bottom:28px; }
+    .card { display:block; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:14px; text-decoration:none; color:inherit; }
+    .card:active { background:#22262f; }
+    .card h2 { font-size:1.15rem; margin-bottom:4px; }
+    .card p { color:var(--muted); font-size:0.85rem; }
+    footer { margin-top:32px; font-size:0.75rem; color:var(--muted); text-align:center; }
+  </style>
+</head>
+<body>
+  <h1>Sports Model Boards</h1>
+  <p class="sub">Phone-friendly boards that show only bettable edges (green) vs the best DraftKings / FanDuel lines. Auto-updates several times a day.</p>
+
+  <a class="card" href="cbb/board.html">
+    <h2>College Basketball</h2>
+    <p>D1 men’s games · Model vs DK/FD lines</p>
+  </a>
+
+  <a class="card" href="nfl/board.html">
+    <h2>NFL</h2>
+    <p>Model vs DK/FD lines</p>
+  </a>
+
+  <footer>
+    Free static site · Updates via GitHub Actions · No Kalshi data
+  </footer>
+</body>
+</html>
