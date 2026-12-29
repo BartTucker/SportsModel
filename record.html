@@ -33,6 +33,30 @@
     .badge.pending { color:var(--muted); font-weight:500; }
     .negative { color:var(--red); }
     .positive { color:var(--green); }
+    .overall-toggle { display:block; height:100%; background:#20252e; color:var(--text); cursor:pointer; border-color:#465064; list-style:none; }
+    .overall-toggle::-webkit-details-marker { display:none; }
+    .overall-toggle > span { display:block; }
+    .overall-toggle:hover { border-color:var(--green); }
+    .overall-toggle:focus-visible { outline:2px solid var(--green); outline-offset:2px; }
+    .overall { min-width:0; }
+    .overall[open] > .overall-toggle { height:auto; }
+    .overall[open] { grid-column:1 / -1; }
+    .toggle-hint { color:#93c5fd; font-size:0.8rem; font-weight:600; margin-top:4px; }
+    .overall:not([open]) .toggle-hint.hide, .overall[open] .toggle-hint.show { display:none; }
+    .detail-panel { border:1px solid var(--border); border-radius:8px; padding:0 12px 4px; margin:10px 0 0; }
+    .dot-legend { display:flex; flex-wrap:wrap; gap:6px 14px; padding:10px 0; }
+    .dot-legend > span { display:inline-flex; align-items:center; gap:5px; }
+    .dot { display:inline-block; flex:0 0 11px; width:11px; height:11px; border-radius:50%; }
+    .dot.win { background:var(--green); }
+    .dot.loss { background:#ef4444; }
+    .dot.push { background:#9ca3af; }
+    .dot.pending { border:2px solid var(--muted); background:transparent; }
+    .detail-list { list-style:none; }
+    .detail-pick { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-top:1px solid var(--border); font-size:0.85rem; }
+    .detail-pick .dot { margin-top:4px; }
+    .detail-body { min-width:0; flex:1; overflow-wrap:anywhere; }
+    .pending-details { border-top:1px solid var(--border); padding:10px 0 6px; }
+    .pending-details > summary { cursor:pointer; font-size:0.85rem; font-weight:600; }
   </style>
 </head>
 <body>
@@ -110,7 +134,7 @@
 
     function esc(value) {
       return String(value == null ? '' : value).replace(/[&<>"']/g, c => ({
-        '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+        '&':'&', '<':'<', '>':'>', '"':'"', "'":'&#39;'
       })[c]);
     }
     function num(value) {
@@ -231,6 +255,82 @@
       return html + '</tbody></table></div>';
     }
 
+    let overallOpen = false;
+    let pendingOpen = false;
+
+    function detailList(rows) {
+      if (!rows.length) return '<div class="muted">No picks yet.</div>';
+      const time = v => { const t = Date.parse(v || ''); return Number.isNaN(t) ? 0 : t; };
+      const sorted = rows.map((r, i) => ({r, i})).sort((a, b) =>
+        time(b.r.event_start_time || b.r.timestamp_utc) - time(a.r.event_start_time || a.r.timestamp_utc) ||
+        time(b.r.timestamp_utc) - time(a.r.timestamp_utc) || b.i - a.i);
+      return '<ul class="detail-list">' + sorted.map(({r}) => {
+        const result = resultOf(r) || 'pending';
+        const label = {win:'Won', loss:'Lost', push:'Push', pending:'Pending'}[result];
+        let pick = String(r.pick || '');
+        const line = num(r.line);
+        if (r.market !== 'Moneyline' && line !== null) {
+          const m = pick.match(/([+-]?\d+(?:\.\d+)?)\s*$/);
+          if (!m || Number(m[1]) !== line) {
+            pick += ' (' + (r.market === 'Spread' ? (line > 0 ? '+' : '') + line : line) + ')';
+          }
+        }
+        const odds = num(r.odds);
+        const oddsLabel = odds !== null ? (odds > 0 ? '+' : '') + odds : '';
+        const clv = num(r.clv);
+        let score = '';
+        if (result !== 'pending') {
+          const parts = String(r.game || '').split(' @ ');
+          score = num(r.away_score) !== null && num(r.home_score) !== null
+            ? 'Final: ' + (parts.length === 2
+              ? parts[0] + ' ' + r.away_score + ', ' + parts[1] + ' ' + r.home_score
+              : r.away_score + '–' + r.home_score)
+            : 'Final score unavailable';
+        }
+        return '<li class="detail-pick"><span class="dot ' + result + '" role="img" aria-label="' + label +
+          '" title="' + label + '"></span><div class="detail-body">' +
+          '<div><strong>' + esc(pick) + (oddsLabel ? ' (' + esc(oddsLabel) + ')' : '') + '</strong> ' +
+          '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span></div>' +
+          '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) +
+          ' · ' + esc(r.game) + '</div>' +
+          '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
+          '<div class="muted">' + (score ? esc(score) : '') +
+          (score && clv !== null ? ' · ' : '') +
+          (clv !== null ? 'CLV ' + esc(signed(clv) + (r.market === 'Moneyline' ? ' pp' : ' pts')) : '') +
+          '</div></div></li>';
+      }).join('') + '</ul>';
+    }
+
+    function overallDetails(rows, s) {
+      const graded = rows.filter(r => resultOf(r));
+      const pending = rows.filter(r => !resultOf(r));
+      let html = '<details class="overall" id="overallDetails"' + (overallOpen ? ' open' : '') + '>' +
+        '<summary class="metric overall-toggle" id="overallToggle"><span class="muted">Overall W-L-P</span>' +
+        '<span class="value">' + s.record + '</span><span class="muted">' + (s.w + s.l + s.p) + ' graded picks</span>' +
+        '<span class="toggle-hint show">Tap to see picks ▾</span><span class="toggle-hint hide">Hide picks ▴</span></summary>' +
+        '<div class="detail-panel" id="overallPanel"><div class="dot-legend muted">' +
+        '<span><span class="dot win"></span> Won</span>' +
+        '<span><span class="dot loss"></span> Lost</span>' +
+        '<span><span class="dot push"></span> Push</span>' +
+        '<span>Newest first</span></div>' + detailList(graded);
+      if (pending.length) {
+        html += '<details class="pending-details" id="pendingDetails"' + (pendingOpen ? ' open' : '') + '>' +
+          '<summary>Pending picks (' + pending.length + ')</summary>' + detailList(pending) + '</details>';
+      }
+      return html + '</div></details>';
+    }
+
+    function bindOverall() {
+      const overall = document.getElementById('overallDetails');
+      overall.addEventListener('toggle', () => {
+        if (overall.isConnected) overallOpen = overall.open;
+      });
+      const pending = document.getElementById('pendingDetails');
+      if (pending) pending.addEventListener('toggle', () => {
+        if (pending.isConnected) pendingOpen = pending.open;
+      });
+    }
+
     function renderRecord(allRows, updatedAt) {
       const rows = allRows.filter(r => !(r.flag || '').trim());
       const excluded = allRows.length - rows.length;
@@ -242,7 +342,7 @@
       const s = summarize(rows);
       let html = '<p class="muted">Clean picks only · ' + s.pending + ' pending · Last updated: ' + esc(et(updatedAt)) + '</p>';
       html += '<div class="metrics">';
-      html += metric('Overall W-L-P', s.record, (s.w + s.l + s.p) + ' graded picks');
+      html += overallDetails(rows, s);
       html += metric('Win %', s.winPct, 'Excludes pushes');
       html += metric('Units', unitsHTML(s), '1u risked per pick at logged odds');
       html += metric('Pending', String(s.pending), 'Logged; not yet final');
@@ -262,6 +362,7 @@
       html += breakdown('By grade', 'Grade', rows, GRADES.concat(['Ungraded']), gradeOf);
       html += '<p class="muted" style="margin-top:10px;">CLV: pts = points for spreads and totals; pp = implied-probability percentage points for moneylines. Positive CLV beat the closing line.</p>';
       document.getElementById('live').innerHTML = html;
+      bindOverall();
 
       const by = {};
       rows.forEach(r => { by[r.league] = (by[r.league] || 0) + 1; });
