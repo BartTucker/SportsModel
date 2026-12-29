@@ -38,3 +38,41 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 - **Old behavior:** every pick above the edge cutoff was shown as a green play and logged, including the 45.8-point NBA edge and the 21.3-point CBB edge produced by the old formula.
 - **Why:** edges that large are more likely a data or model error than a real edge.
 - **Expected effect:** model or data errors are visible for review instead of being logged as picks. With the corrected formula, none of the six current picks trips the guardrail.
+
+### fix: CFB team-name matching (shadowed aliases)
+- **What changed:** `match_team()` in `update_cfb.py` now picks the longest alias contained in the team name instead of the first alias in dictionary order. Added aliases for the 5 rated teams that had none: Arkansas State, Coastal Carolina, Marshall, Georgia Southern, Old Dominion. Spread-side matching (`_sel_matches`) uses the same longest-alias rule, so an "Iowa State" selection is no longer read as "Iowa" (and likewise for Oklahoma/Oklahoma State, etc.).
+- **Old behavior:** a shorter alias listed earlier won. 13 rated teams were matched to the wrong team: Michigan State→Michigan, South Alabama→Alabama, Iowa State→Iowa, Texas Tech→Texas, Oklahoma State→Oklahoma, Arizona State→Arizona, Utah State→Utah, Oregon State→Oregon, Washington State→Washington, Virginia Tech→Virginia, Georgia Tech→Georgia, Arkansas→Kansas, Texas A&M→Texas. Arkansas State→Kansas State and Georgia Southern→Georgia were also wrong, and Coastal Carolina, Marshall and Old Dominion never matched.
+- **Why:** today's Pop-Tarts Bowl, Oklahoma State Cowboys @ Clemson Tigers (5:30 PM ET), was projected with Oklahoma's ratings (33.0 / 21.0) instead of Oklahoma State's (28.5 / 23.0).
+- **Verification:** every one of the 90 rated teams, bare and with a mascot, now maps to itself (0 mismatches; 18 name variants were wrong before). Oklahoma State Cowboys → Oklahoma State, Clemson Tigers → Clemson. The 2:00 PM ET Birmingham Bowl, East Carolina Pirates @ South Carolina Gamecocks, maps South Carolina correctly, but East Carolina has no rating, so that game is not projected (unchanged by this fix).
+- **Live pick at 8:00 AM ET:** the 13:00 UTC run logged CFB `Oklahoma State +3.0` (Oklahoma State @ Clemson) with edge 4.5, model fair ~+1.5, using Oklahoma's ratings. With the correct Oklahoma State ratings and the old formula, the model is Clemson by 0.2 (Oklahoma State +3 edge 3.2). See the defense-sign entry for the final numbers.
+- **Expected effect:** CFB projections use the right team's ratings. Games involving the previously unmatched teams can now be projected.
+
+### fix: CFB pick logging, closing-line capture, and big-edge guardrail
+- **What changed:** `update_cfb.py` now carries `event_id` and `event_start_time` from the SharpAPI odds rows onto each recommendation, and passes `line` (the line taken) and `side`, so logged CFB picks get `pick_id` = `cfb|event_id|market|side` and the line taken in `line`. It calls `close_lines.update_closing("cfb", rows)` after logging, which snapshots the current line into `snap_*` and freezes the close at kickoff. It applies `split_review`, so edges over 15 on a total or over 10 on a spread go to the amber REVIEW section and are not logged. `close_lines.py` needed no change: it filters on the `league` value written by `save_picks`, which is `cfb`.
+- **Old behavior:** CFB picks were logged with `pick_id` = `cfb|game|market|side`, blank `event_id`/`event_start_time`, and no closing-line snapshots, so they could not be graded against the close. Every CFB edge above the cutoff was shown and logged, with no guardrail.
+- **Why:** CFB was added after the Dec 29 logging fixes and did not get them.
+- **Expected effect:** CFB picks can be graded against the closing line like CBB, NFL and NBA, and implausible CFB edges are held for review. Checked locally with mocked odds: logged CFB rows have `event_id`, `event_start_time` and `snap_line`, and a mocked 25.8-point spread edge was held for review and not logged.
+
+### fix: CFB and NFL defense sign in projections
+- **What changed:** `project()` in `update_cfb.py` and `update_nfl.py` now computes each team's points as (team offense + opponent defense allowed) / 2. Both ratings are points per game, so no rescaling is needed. Home field (2.5) is unchanged.
+- **Old behavior:** points = (offense + (22 − opponent defense allowed) + 22) / 2. Subtracting the opponent's points allowed meant a strong defense raised the opponent's projected points.
+- **Why:** same class of bug fixed in NBA and CBB earlier today; it reversed how defense affected spreads and distorted totals.
+- **Before → after (model numbers):**
+
+| Game | Old margin (home) | Old total | New margin (home) | New total |
+|---|---|---|---|---|
+| NFL Philadelphia Eagles @ Carolina Panthers | Panthers +1.5 | 44.0 | Eagles by 4.5 | 42.0 |
+| NFL Baltimore Ravens @ Cincinnati Bengals | Bengals -2.5 | 48.5 | PK | 46.0 |
+| CFB Oklahoma State @ Clemson (also alias fix) | Clemson -1.5 (as Oklahoma) | 56.0 | Clemson -5.8 | 48.8 |
+| CFB Houston @ Oregon | Oregon -3.0 | 55.5 | Oregon -8.0 | 52.5 |
+
+On the live line Clemson -3 / Oklahoma State +3: old model Oklahoma State +3 edge 4.5 (logged); alias fix only, Clemson by 0.2, Oklahoma State +3 edge 3.2; both fixes, Clemson -5.8, so Clemson -3 edge 2.8 and the side flips to Clemson. Model total 56.0 → 48.8. The already logged Oklahoma State +3 row stays in `picks/picks.csv` (not flagged).
+
+- **Logged NFL picks:** Ravens +7.5 was logged with edge 5.0 (fair ~-2.5); with the fix the model is PK, so the edge vs +7.5 is 7.5. Under 51.5 was logged with model total 48.5 (edge 3.0); new model total 46.0 (edge 5.5). Both logged rows are flagged `old_formula`.
+- **Expected effect:** a strong opposing defense now lowers a team's projected points, and totals sit closer to market levels.
+
+### fix: flag NFL picks logged under the old formula
+- **What changed:** `flag` = `old_formula` on the two NFL rows in `picks/picks.csv` (Ravens @ Bengals spread and total). Existing flags are kept and new ones appended with `;`.
+- **Old behavior:** both rows had a blank `flag`.
+- **Why:** they were logged before the NFL defense-sign fix, so their recorded edges come from the old formula.
+- **Expected effect:** the weekly review can exclude them from tuning, as with the CBB/NBA old-formula rows.
