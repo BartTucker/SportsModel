@@ -15,6 +15,16 @@ close_line / close_odds / close_captured_at and clv is computed in points
   spreads: line taken - closing line (for the side picked)
   totals:  Over  -> closing total - total taken
            Under -> total taken - closing total
+  moneylines: (closing no-vig implied probability - taken no-vig implied
+           probability) x 100, in percentage points.
+    Moneyline rows store the American odds taken in line and odds. The other
+    side's odds at the same book when logged are saved in ml_opp_odds, and the
+    taken price is de-vigged against them. If ml_opp_odds is missing, the raw
+    implied probability of the taken price is used.
+    Snapshots store the picked team's current ML odds in snap_line and the
+    other side's ML odds at the same book in snap_odds; these freeze into
+    close_line / close_odds at the start time. The closing price is de-vigged
+    against close_odds, or used raw if the other side was not captured.
 
 Because the workflow runs every 10 minutes and free-tier data is delayed about
 60 seconds, the frozen close can be up to roughly 10 minutes before tip.
@@ -32,9 +42,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-from picks_log import read_rows, write_rows, side_of, PICKS_FILE
+from picks_log import read_rows, write_rows, side_of, PICKS_FILE, implied_prob, novig_prob
 
-MARKET_TYPES = {"Spread": "point_spread", "Total": "total_points"}
+MARKET_TYPES = {"Spread": "point_spread", "Total": "total_points", "Moneyline": "moneyline"}
 
 
 def _parse_time(s):
@@ -185,6 +195,36 @@ def _fetch_event_odds(event_id, market):
     return []
 
 
+def _ml_rows(rows, pick):
+    game = [r for r in _game_rows(rows, pick.get("game", ""))
+            if r.get("market_type") == "moneyline" and not r.get("is_live")
+            and r.get("is_main_line")
+            and (r.get("sportsbook") or "").lower() in ("draftkings", "fanduel")
+            and implied_prob(r.get("odds_american")) is not None]
+    return game
+
+
+def _find_ml_price(rows, pick):
+    """(picked side row, other side row or None) for a Moneyline pick.
+
+    Prefers the book the pick was logged at; otherwise the other free-tier book.
+    Both sides always come from the same book so the close can be de-vigged.
+    """
+    side = side_of("Moneyline", pick.get("pick", ""))
+    book = (pick.get("book") or "").lower()
+    game = _ml_rows(rows, pick)
+    books = [book] + [b for b in ("draftkings", "fanduel") if b != book]
+    for b in books:
+        at_book = [r for r in game if (r.get("sportsbook") or "").lower() == b]
+        mine = [r for r in at_book if _spread_side(r, pick, side)]
+        if not mine:
+            continue
+        picked = max(mine, key=lambda r: float(r["odds_american"]))
+        others = [r for r in at_book if r is not picked and not _spread_side(r, pick, side)]
+        return picked, (others[0] if others else None)
+    return None
+
+
 def _fallback_total(rows, pick):
     """NBA total closest to even odds when no pregame main total is marked."""
     if pick.get("league") != "nba" or pick.get("market") != "Total":
@@ -219,6 +259,16 @@ def compute_clv(pick):
     close = _num(pick.get("close_line"))
     if taken is None or close is None:
         return ""
+    if pick.get("market") == "Moneyline":
+        taken_p = novig_prob(taken, pick.get("ml_opp_odds"))
+        if taken_p is None:
+            taken_p = implied_prob(taken)
+        close_p = novig_prob(close, pick.get("close_odds"))
+        if close_p is None:
+            close_p = implied_prob(close)
+        if taken_p is None or close_p is None:
+            return ""
+        return f"{(close_p - taken_p) * 100:+.2f}"
     side = side_of(pick.get("market", ""), pick.get("pick", ""))
     if pick.get("market") == "Total" and side.lower() == "over":
         clv = close - taken
@@ -258,6 +308,25 @@ def update_closing(league, rows, now=None):
                 p["close_book"] = p.get("snap_book") or p.get("book", "")
                 p["clv"] = compute_clv(p)
                 changed = True
+            continue
+
+        if p.get("market") == "Moneyline":
+            found = _find_ml_price(rows, p)
+            if found is None and league in ("cfb", "nba") and p.get("event_id"):
+                cache_key = (str(p["event_id"]), "Moneyline")
+                if cache_key not in event_cache:
+                    event_cache[cache_key] = _fetch_event_odds(p["event_id"], "Moneyline")
+                if event_cache[cache_key]:
+                    found = _find_ml_price(list(rows) + event_cache[cache_key], p)
+            if found is None:
+                print(f"No snapshot {league} | {p.get('game')} | {p.get('pick')} | book={p.get('book')} | moneyline")
+                continue
+            picked, other = found
+            p["snap_line"] = _fmt(picked["odds_american"])
+            p["snap_odds"] = "" if other is None else _fmt(other["odds_american"])
+            p["snap_captured_at"] = _stamp(now)
+            p["snap_book"] = (picked.get("sportsbook") or "").lower()
+            changed = True
             continue
 
         pick_rows = rows

@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html
-from picks_log import grade_for
+from picks_log import grade_for, moneyline_recs, mark_correlated
 from event_filter import filter_scheduled
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
@@ -72,7 +72,7 @@ def project(home_key, away_key):
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
 
 def fetch_odds():
-    base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=point_spread,total_points&is_main_line=true&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
+    base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=point_spread,total_points,moneyline&is_main_line=true&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
     import urllib.parse
     all_rows = []
     offset = 0
@@ -137,7 +137,7 @@ def build_recs(rows):
             continue
         name = f"{away} @ {home}"
         mt = r.get("market_type")
-        if mt not in ("point_spread", "total_points"):
+        if mt not in ("point_spread", "total_points", "moneyline"):
             continue
         sel = r.get("selection")
         line = r.get("line")
@@ -233,10 +233,19 @@ def build_recs(rows):
                     "event_start_time": under.get("event_start_time", ""),
                 })
 
+    def _ml_project(name, home_full, away_full, game_rows):
+        home_key, away_key = match_team(home_full), match_team(away_full)
+        proj = project(home_key, away_key)
+        return (home_key, away_key, proj) if proj else None
+
+    recs.extend(moneyline_recs(rows, "nfl", match_team, _ml_project))
+
     for r in recs:
         away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
         home_key, away_key = match_team(home_full), match_team(away_full)
-        r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME, "home field")
+        if r["market"] != "Moneyline":
+            r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME, "home field")
+    recs = mark_correlated(recs)
 
     recs.sort(key=lambda x: -x["edge"])
     return recs
@@ -300,16 +309,16 @@ def write_html(recs, review=()):
             html += f'''<a class="play" href="{link}" target="_blank" rel="noopener">
   <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">{grade_for(r["market"], "nfl", r["edge"])}</span></div>
   <div class="game">{r["game"]}</div>
-  <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
+  <div class="details">{r["market"]} · Model edge ~{r["edge"]} {"pp" if r["market"] == "Moneyline" else "pts"} · {r["note"]}</div>
   {why_html(r)}
 </a>'''
     if review:
-        html += '<div class="review-title">Held for review · edge over 15 pts (total) or 10 pts (spread) · not logged</div>'
+        html += '<div class="review-title">Held for review · edge over 15 pts (total) - 10 pts (spread) - 15 pp (moneyline) · not logged</div>'
         for r in review:
             html += f'<div class="play review">'
             html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">review</span></div>'
             html += f'<div class="game">{r["game"]}</div>'
-            html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>'
+            html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} {"pp" if r["market"] == "Moneyline" else "pts"} · {r["note"]}</div>'
             html += why_html(r)
             html += '</div>'
     html += """

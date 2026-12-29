@@ -1,4 +1,5 @@
 import csv
+import math
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -11,6 +12,9 @@ HEADERS = [
     "home_score", "away_score", "result", "clv", "flag",
     "snap_line", "snap_odds", "snap_captured_at",
     "snap_book", "close_book", "grade",
+    # Moneyline rows only: the other side's American odds at the same book when
+    # the pick was logged, used to de-vig the taken price for ML CLV.
+    "ml_opp_odds",
 ]
 
 _LINE_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*$")
@@ -27,6 +31,8 @@ def side_of(market, pick):
     p = (pick or "").strip()
     if market == "Total":
         return p.split()[0] if p else ""
+    if market == "Moneyline":
+        return re.sub(r"\s+ML$", "", p, flags=re.I).strip()
     return _LINE_RE.sub("", p).strip()
 
 
@@ -120,6 +126,7 @@ def save_picks(league, model_version, recs):
             "event_id": r.get("event_id", "") or "",
             "event_start_time": r.get("event_start_time", "") or "",
             "grade": grade_for(r["market"], league, r.get("edge")),
+            "ml_opp_odds": "" if r.get("ml_opp_odds") in (None, "") else _fmt_line(r.get("ml_opp_odds")),
         })
 
     if not new_rows:
@@ -137,7 +144,7 @@ def save_picks(league, model_version, recs):
 
 
 # Guardrail: an edge this large is more likely a data or model error than a real edge.
-REVIEW_LIMITS = {"Total": 15.0, "Spread": 10.0}
+REVIEW_LIMITS = {"Total": 15.0, "Spread": 10.0, "Moneyline": 15.0}  # Moneyline: percentage points
 
 
 def needs_review(r):
@@ -167,6 +174,14 @@ GRADE_CUTOFFS = {
     "nfl": {"Spread": 1.5, "Total": 2.5},
     "cfb": {"Spread": 2.0, "Total": 3.0},
 }
+# Moneyline plays use one cutoff for every league: edge in percentage points.
+ML_CUTOFF = 4.0
+for _cuts in GRADE_CUTOFFS.values():
+    _cuts["Moneyline"] = ML_CUTOFF
+
+# Standard deviation (points) of the final margin around the model's projected
+# margin. Home win probability = normal CDF(projected home margin / ML_SD).
+ML_SD = {"nfl": 13.5, "cfb": 16.0, "cbb": 11.0, "nba": 12.0}
 # (minimum ratio inclusive, grade), lowest to highest.
 GRADE_BUCKETS = (
     (1.00, "C-"),
@@ -200,3 +215,161 @@ def grade_for(market, league, edge):
         else:
             break
     return grade
+
+
+def win_prob(margin, league):
+    """Model probability that the home team wins, from its projected margin."""
+    sd = ML_SD.get(league)
+    if sd is None:
+        return None
+    return 0.5 * (1.0 + math.erf(float(margin) / sd / math.sqrt(2.0)))
+
+
+def implied_prob(odds):
+    """Implied win probability of American odds, including the book's vig."""
+    try:
+        o = float(odds)
+    except (TypeError, ValueError):
+        return None
+    if not (float("-inf") < o < float("inf")) or -100 < o < 100:
+        return None
+    return 100.0 / (o + 100.0) if o > 0 else -o / (-o + 100.0)
+
+
+def novig_prob(odds, opp_odds):
+    """No-vig probability for the side priced at odds, vs the other side."""
+    a, b = implied_prob(odds), implied_prob(opp_odds)
+    if a is None or b is None or a + b <= 0:
+        return None
+    return a / (a + b)
+
+
+def _fmt_odds(odds):
+    try:
+        return f"{float(odds):+g}"
+    except (TypeError, ValueError):
+        return str(odds)
+
+
+def _ml_side(row, home_key, away_key, match_team):
+    st = str(row.get("selection_type") or "").strip().lower()
+    if st in ("home", "away"):
+        return st
+    sel = row.get("selection")
+    if match_team and sel:
+        k = match_team(re.sub(r"\s+[+-]?\d+(?:\.\d+)?$", "", str(sel).strip()))
+        if k and k == home_key and k != away_key:
+            return "home"
+        if k and k == away_key and k != home_key:
+            return "away"
+    return None
+
+
+def _ml_games(rows):
+    games = {}
+    for r in rows:
+        if not r.get("is_main_line") or r.get("is_live"):
+            continue
+        away = (r.get("away_team") or "").strip()
+        home = (r.get("home_team") or "").strip()
+        if not away or not home:
+            continue
+        info = games.setdefault(f"{away} @ {home}", {"home": home, "away": away, "rows": [], "ml": []})
+        info["rows"].append(r)
+        if r.get("market_type") == "moneyline" and implied_prob(r.get("odds_american")) is not None:
+            info["ml"].append(r)
+    return games
+
+
+def moneyline_recs(rows, league, match_team, project_game):
+    """Moneyline plays: model win probability vs each book's no-vig probability.
+
+    project_game(name, home_full, away_full, game_rows) returns
+    (home_key, away_key, proj), where proj["exp_margin"] is the projected home
+    margin (including any neutral-site logic), or None to skip the game.
+    Each book is judged on its own two prices. When both books qualify on the
+    same team, the larger edge is kept, then the better price.
+    """
+    best = {}
+    for name, info in sorted(_ml_games(rows).items()):
+        if not info["ml"]:
+            continue
+        home_full, away_full = info["home"], info["away"]
+        pg = project_game(name, home_full, away_full, info["rows"])
+        if not pg:
+            continue
+        home_key, away_key, proj = pg
+        p_home = win_prob(proj["exp_margin"], league)
+        if p_home is None:
+            continue
+        by_book = {}
+        for r in info["ml"]:
+            book = (r.get("sportsbook") or "").lower()
+            side = _ml_side(r, home_key, away_key, match_team)
+            if not side or book not in ("draftkings", "fanduel"):
+                continue
+            cur = by_book.setdefault(book, {}).get(side)
+            if cur is None or float(r["odds_american"]) > float(cur["odds_american"]):
+                by_book[book][side] = r
+        for book, sides in by_book.items():
+            if "home" not in sides or "away" not in sides:
+                continue
+            for side, other in (("home", "away"), ("away", "home")):
+                row, opp = sides[side], sides[other]
+                market_p = novig_prob(row["odds_american"], opp["odds_american"])
+                if market_p is None:
+                    continue
+                model_p = p_home if side == "home" else 1.0 - p_home
+                edge = (model_p - market_p) * 100.0
+                if edge + 1e-9 < ML_CUTOFF:
+                    continue
+                team = home_full if side == "home" else away_full
+                odds = row["odds_american"]
+                rec = {
+                    "game": name, "market": "Moneyline",
+                    "pick": f"{team} ML",
+                    "odds": odds, "book": row.get("sportsbook"),
+                    "edge": round(edge, 1),
+                    "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
+                    "deep_link": row.get("deep_link"),
+                    "id": row.get("id"),
+                    "line": odds, "side": team,
+                    "event_id": row.get("event_id") or "",
+                    "event_start_time": row.get("event_start_time") or "",
+                    "ml_opp_odds": opp["odds_american"],
+                    "why": (f"Model gives {team} a {model_p * 100:.0f}% win chance vs "
+                            f"{market_p * 100:.0f}% implied by {_fmt_odds(odds)} (no-vig). "
+                            f"Model fair ~{-proj['exp_margin']:+.1f}."),
+                    "_team_key": (home_key if side == "home" else away_key) or team,
+                }
+                key = (rec["event_id"] or name, rec["_team_key"])
+                prev = best.get(key)
+                if prev is None or (rec["edge"], float(odds)) > (prev["edge"], float(prev["odds"])):
+                    best[key] = rec
+    return list(best.values())
+
+
+def mark_correlated(recs, match_team=None):
+    """Note when a spread play and a moneyline play back the same team.
+
+    Plays held for review are not shown as plays, so they are ignored.
+    """
+    def team(r):
+        side = r.get("side") or side_of(r["market"], r["pick"])
+        return (match_team(side) if match_team else None) or side
+
+    def game(r):
+        return r.get("event_id") or r["game"]
+
+    shown = [r for r in recs if not needs_review(r)]
+    spreads = {(game(r), team(r)) for r in shown if r.get("market") == "Spread"}
+    mls = {(game(r), team(r)) for r in shown if r.get("market") == "Moneyline"}
+    for r in recs:
+        if not r.get("why"):
+            continue
+        k = (game(r), team(r))
+        if r.get("market") == "Moneyline" and k in spreads:
+            r["why"] += " Correlated with the spread play on this team."
+        elif r.get("market") == "Spread" and k in mls:
+            r["why"] += " Correlated with the moneyline play on this team."
+    return recs
