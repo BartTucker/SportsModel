@@ -77,11 +77,18 @@ def project(home_key, away_key):
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
 
 def fetch_odds():
-    base = "https://api.sharpapi.io/api/v1/odds?league=nba&market=moneyline,point_spread,total_points&is_live=false&limit=50&state=pa"
+    base = "https://api.sharpapi.io/api/v1/odds?league=nba&market=point_spread,total_points&is_main_line=true&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
+    import urllib.parse
     all_rows = []
     offset = 0
-    for _ in range(3):
-        url = f"{base}&offset={offset}"
+    cursor = None
+    max_pages = 10
+    has_more = False
+    for page in range(max_pages):
+        if cursor:
+            url = f"{base}&cursor={urllib.parse.quote(str(cursor), safe='')}"
+        else:
+            url = f"{base}&offset={offset}"
         req = urllib.request.Request(url, headers={"X-API-Key": API_KEY})
         for attempt in range(2):
             try:
@@ -101,10 +108,25 @@ def fetch_odds():
         rows = data.get("data", [])
         all_rows.extend(rows)
         pag = data.get("pagination", {})
-        if not pag.get("has_more"):
+        has_more = bool(pag.get("has_more"))
+        if not has_more or not rows:
             break
-        offset = pag.get("next_offset", offset + 50)
-        time.sleep(6)
+        # Use cursors for stable pagination; SharpAPI limits offsets to 500.
+        next_cursor = pag.get("next_cursor")
+        if next_cursor:
+            if next_cursor == cursor:
+                print("Warning: SharpAPI repeated an odds pagination cursor")
+                break
+            cursor = next_cursor
+        else:
+            offset = pag.get("next_offset", offset + len(rows))
+            if offset > 500:
+                print("Warning: cannot fetch more odds without a pagination cursor")
+                break
+        if page < max_pages - 1:
+            time.sleep(6)
+    if has_more:
+        print(f"Warning: stopped fetching odds with more data available ({len(all_rows)} rows)")
     print(f"Fetched {len(all_rows)} odds rows")
     return all_rows
 
