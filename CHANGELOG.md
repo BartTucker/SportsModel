@@ -4,6 +4,11 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### fix: flag CFB spread picks logged with home advantage at neutral-site bowls
+- **What changed:** Nine unflagged CFB spread rows logged before commit 7452ac5 (neutral-site fix, 2026-12-29 16:33 UTC) are now flagged `neutral_hfa`: Clemson -3.0 (Oklahoma State @ Clemson), SMU +7.5 (SMU @ UCLA), Penn State +5.5 (Penn State @ Kentucky), Iowa +9.5 (Iowa @ Notre Dame), Nebraska +2.5 (Florida @ Nebraska), Wisconsin +2.5 (Oklahoma @ Wisconsin), Oregon -4.5 (Houston @ Oregon), Missouri -2.5 (Baylor @ Missouri) and Utah +1.5 (Miami Florida @ Utah). ESPN's scoreboard marks every one of these bowl and playoff games neutralSite = true.
+- **Why:** Those picks were projected with 2.5 points of home advantage for the listed home team at a neutral site. The flag keeps them out of the model record; flagged rows are ignored when deduplicating, so a spread play that still qualifies on the neutral-site model can be logged again.
+- **Not changed:** CFB totals (home edge does not affect totals); seven CFB spread rows at neutral sites that were already flagged `bad_feed` or `bad_ratings` (Oklahoma State +3.0, Utah +7.5, Texas +9.5, the earlier Utah +1.5, BYU +3.5, Notre Dame -3.5, Iowa +3.5). No Clemson -3.5 row exists in the log. Only flag values changed; CRLF line endings are kept.
+
 ### fix: remove home advantage at CFB and CBB neutral sites
 - **What changed:** CFB and CBB match SharpAPI events to ESPN's public scoreboard by Eastern date and both teams. ESPN data is cached for each date within a run, and CFB reuses the downloads already made by its schedule filter. Neutral-site spread projections use no home advantage. Campus games retain CFB home field (2.5) and CBB home court (3.2).
 - **Fallback:** An unmatched CFB game from Dec 13 through Jan 20 is treated as neutral unless ESPN identifies a matching campus game. Unmatched CBB games and CFB games outside that window retain home advantage.
