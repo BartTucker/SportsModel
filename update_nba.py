@@ -256,7 +256,7 @@ def write_html(recs):
     html += """
   <footer>
     Tap anywhere on a card to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
-    Ratings are early/rough and will improve. Injuries not yet included (requires higher SharpAPI tier).
+    Ratings are early/rough and will improve.
   </footer>
 </body>
 </html>
@@ -265,7 +265,9 @@ def write_html(recs):
     print(f"Wrote nba/board.html with {len(recs)} plays")
 
 if __name__ == "__main__":
+    from picks_log import save_picks
     Path("nba").mkdir(exist_ok=True)
     rows = fetch_odds()
     recs = build_recs(rows)
     write_html(recs)
+    save_picks("nba", "nba-v1", recs)
