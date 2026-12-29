@@ -10,6 +10,7 @@ HEADERS = [
     "event_id", "event_start_time", "close_line", "close_odds", "close_captured_at",
     "home_score", "away_score", "result", "clv", "flag",
     "snap_line", "snap_odds", "snap_captured_at",
+    "snap_book", "close_book",
 ]
 
 _LINE_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*$")

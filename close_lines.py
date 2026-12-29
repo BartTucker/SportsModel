@@ -7,7 +7,8 @@ SharpAPI's /odds/closing needs Pro+ and /historical/odds/closing is Enterprise.
 Each run, for every logged pick in this league whose game has not started:
   * fill event_id / event_start_time if the odds rows identify the game, and
   * save the current main line and odds at the SAME book the pick was logged at
-    into snap_line / snap_odds / snap_captured_at.
+    into snap_line / snap_odds / snap_captured_at. If that book has no main line,
+    use another free-tier book. snap_book / close_book record the source book.
 Once event_start_time has passed, the last pregame snapshot is frozen into
 close_line / close_odds / close_captured_at and clv is computed in points
 (positive = we beat the close):
@@ -23,6 +24,7 @@ TODO: home_score, away_score and result are left blank. SharpAPI's free-tier
 only on /gamestate, which needs a paid add-on.
 """
 import os
+import re
 from datetime import datetime, timezone
 
 from picks_log import read_rows, write_rows, side_of, PICKS_FILE
@@ -67,27 +69,79 @@ def _game_rows(rows, game):
             and (r.get("home_team") or "").strip() == home]
 
 
+def _norm(s):
+    return " ".join(str(s or "").strip().lower().split())
+
+
+def _spread_side(r, pick, side):
+    """Whether this spread row is for the picked team, regardless of the line."""
+    parts = (pick.get("game") or "").split(" @ ")
+    teams = [_norm(p) for p in parts] if len(parts) == 2 else []
+    wanted = _norm(side)
+    target = None
+    if len(teams) == 2:
+        if wanted == teams[0]:
+            target = "away"
+        elif wanted == teams[1]:
+            target = "home"
+
+    # SharpAPI's stable home/away side does not depend on the book's team label.
+    st = _norm(r.get("selection_type"))
+    if target and st in ("home", "away"):
+        return st == target
+
+    sel = str(r.get("selection") or "").strip()
+    if sel == side or (side and side.lower() in sel.lower()):
+        # Preserve existing matching for rows without selection_type.
+        return True
+    if pick.get("odds_id") and r.get("id") is not None and str(r.get("id")) == str(pick.get("odds_id")):
+        return True
+
+    # Books may use only the nickname ("Ravens") or city ("Baltimore"),
+    # with or without the spread appended to the selection.
+    def aliases(team):
+        names = {team}
+        words = team.split()
+        if pick.get("league") in ("nfl", "nba") and len(words) > 1:
+            names.add(words[-1])
+            names.add(" ".join(words[:-1]))
+        return names
+
+    base = re.sub(r"\s+[+-]?\d+(?:\.\d+)?$", "", _norm(sel)).strip()
+    matches = [t for t in teams if base and base in aliases(t)]
+    return len(matches) == 1 and matches[0] == wanted
+
+
 def _find_price(rows, pick):
-    """Current main line/odds for this pick's market and side at the pick's book."""
+    """Current main line/odds for this pick's side, preferring the pick's book."""
     mt = MARKET_TYPES.get(pick.get("market"))
     side = side_of(pick.get("market", ""), pick.get("pick", ""))
     book = (pick.get("book") or "").lower()
     best = None
+    fallback = None
     for r in _game_rows(rows, pick.get("game", "")):
         if not r.get("is_main_line") or r.get("is_live"):
             continue
         if r.get("market_type") != mt or r.get("line") is None:
             continue
-        if (r.get("sportsbook") or "").lower() != book:
+        rbook = (r.get("sportsbook") or "").lower()
+        is_same = rbook == book
+        # Fallbacks use only the sportsbooks included in the free tier.
+        if not is_same and rbook not in ("draftkings", "fanduel"):
             continue
         sel = (r.get("selection") or "").strip()
         if pick.get("market") == "Total":
             if sel.lower() != side.lower():
-                continue
-        elif sel != side and side.lower() not in sel.lower():
+                st = _norm(r.get("selection_type"))
+                if st not in ("over", "under") or st != side.lower():
+                    continue
+        elif not _spread_side(r, pick, side):
             continue
-        best = r
-    return best
+        if is_same:
+            best = r
+        elif fallback is None or (fallback.get("sportsbook") or "").lower() == rbook:
+            fallback = r
+    return best if best is not None else fallback
 
 
 def compute_clv(pick):
@@ -130,17 +184,29 @@ def update_closing(league, rows, now=None):
                 p["close_line"] = p["snap_line"]
                 p["close_odds"] = p.get("snap_odds", "")
                 p["close_captured_at"] = p.get("snap_captured_at", "")
+                p["close_book"] = p.get("snap_book") or p.get("book", "")
                 p["clv"] = compute_clv(p)
                 changed = True
             continue
 
         price = _find_price(rows, p)
         if price is None:
+            candidates = [
+                {k: r.get(k) for k in ("sportsbook", "selection", "selection_type", "line", "is_main_line", "is_live")}
+                for r in game_rows if r.get("market_type") == MARKET_TYPES.get(p.get("market"))
+            ]
+            print(f"No snapshot {league} | {p.get('game')} | {p.get('pick')} | "
+                  f"book={p.get('book')} | candidates={candidates}")
             continue
         p["snap_line"] = _fmt(price["line"])
         p["snap_odds"] = "" if price.get("odds_american") is None else str(price["odds_american"])
         p["snap_captured_at"] = _stamp(now)
+        p["snap_book"] = (price.get("sportsbook") or "").lower()
         changed = True
+        if p.get("market") == "Spread" or p["snap_book"] != (p.get("book") or "").lower():
+            print(f"Snapshot {league} | {p.get('game')} | {p.get('pick')} | "
+                  f"selection={price.get('selection')!r} selection_type={price.get('selection_type')!r} | "
+                  f"book={p['snap_book']} line={p['snap_line']} odds={p['snap_odds']}")
 
     # TODO: fill home_score, away_score, result once a free score source is wired in.
     if changed:
