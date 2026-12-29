@@ -262,6 +262,8 @@ def write_html(recs):
     print(f"Wrote cbb/board.html with {len(recs)} plays")
 
 if __name__ == "__main__":
+    from picks_log import save_picks
     rows = fetch_odds()
     recs = build_recs(rows)
     write_html(recs)
+    save_picks("cbb", "cbb-v1", recs)
