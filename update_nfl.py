@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """
-Updates the NFL board.
-Pulls pregame DK + FD lines from SharpAPI free tier,
-runs simple model logic, and writes nfl/board.html
-with only green bettable edges.
+Updates the NFL board with clickable deep links.
 """
 import os
 import json
@@ -17,7 +14,6 @@ API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
     raise SystemExit("Missing SHARPAPI_KEY environment variable")
 
-# Rough points-per-game style ratings (off, def). Expand later.
 RATINGS = {
     "Chiefs": (25.5, 18.5), "Bills": (27.0, 19.0), "Ravens": (26.5, 19.5),
     "Lions": (28.0, 20.0), "Eagles": (25.0, 18.0), "49ers": (24.5, 18.5),
@@ -69,10 +65,10 @@ def project(home_key, away_key):
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
 
 def fetch_odds():
-    base = "https://api.sharpapi.io/api/v1/odds/best?league=nfl&market=moneyline,point_spread,total_points&is_live=false&limit=100"
+    base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=moneyline,point_spread,total_points&is_live=false&is_main_line=true&limit=100"
     all_rows = []
     offset = 0
-    for _ in range(4):
+    for _ in range(6):
         url = f"{base}&offset={offset}"
         req = urllib.request.Request(url, headers={"X-API-Key": API_KEY})
         with urllib.request.urlopen(req, timeout=25) as resp:
@@ -88,20 +84,25 @@ def fetch_odds():
 def build_recs(rows):
     events = defaultdict(lambda: {"spread": {}, "total": {}})
     for r in rows:
-        if not r.get("is_main_line", False):
+        if not r.get("is_main_line"):
             continue
-        name = r.get("event_name") or ""
+        away = r.get("away_team") or ""
+        home = r.get("home_team") or ""
+        if not away or not home:
+            continue
+        name = f"{away} @ {home}"
         mt = r.get("market_type")
         sel = r.get("selection")
         line = r.get("line")
-        best = r.get("best_odds", {}).get("american")
-        book = r.get("best_book")
-        if best is None:
+        odds = r.get("odds_american")
+        book = r.get("sportsbook")
+        deep = r.get("deep_link")
+        if odds is None or not deep:
             continue
-        if mt == "point_spread":
-            events[name]["spread"][sel] = {"line": line, "odds": best, "book": book}
-        elif mt == "total_points":
-            events[name]["total"][sel] = {"line": line, "odds": best, "book": book}
+        key = (sel, line)
+        current = events[name][mt].get(key)
+        if current is None or odds > current["odds"]:
+            events[name][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "sel": sel}
 
     recs = []
     for name, mkts in sorted(events.items()):
@@ -116,7 +117,7 @@ def build_recs(rows):
             continue
 
         home_spread = away_spread = None
-        for sel, p in mkts["spread"].items():
+        for (sel, line), p in mkts.get("point_spread", {}).items():
             if home_key and home_key.lower() in sel.lower():
                 home_spread = p
             elif away_key and away_key.lower() in sel.lower():
@@ -130,7 +131,8 @@ def build_recs(rows):
                     "pick": f"{home_full} {home_spread['line']:+.1f}",
                     "odds": home_spread["odds"], "book": home_spread["book"],
                     "edge": round(edge, 1),
-                    "note": f"Model fair ~{-proj['exp_margin']:+.1f}"
+                    "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
+                    "deep_link": home_spread["deep_link"]
                 })
             elif edge <= -1.5 and away_spread:
                 recs.append({
@@ -138,11 +140,12 @@ def build_recs(rows):
                     "pick": f"{away_full} {away_spread['line']:+.1f}",
                     "odds": away_spread["odds"], "book": away_spread["book"],
                     "edge": round(-edge, 1),
-                    "note": f"Model fair ~{-proj['exp_margin']:+.1f}"
+                    "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
+                    "deep_link": away_spread["deep_link"]
                 })
 
         over = under = None
-        for sel, p in mkts["total"].items():
+        for (sel, line), p in mkts.get("total_points", {}).items():
             if "over" in sel.lower():
                 over = p
             elif "under" in sel.lower():
@@ -154,13 +157,15 @@ def build_recs(rows):
                 recs.append({
                     "game": name, "market": "Total",
                     "pick": f"Over {bt}", "odds": over["odds"], "book": over["book"],
-                    "edge": round(mt - bt, 1), "note": f"Model total {mt}"
+                    "edge": round(mt - bt, 1), "note": f"Model total {mt}",
+                    "deep_link": over["deep_link"]
                 })
             elif mt <= bt - 2.5:
                 recs.append({
                     "game": name, "market": "Total",
                     "pick": f"Under {bt}", "odds": under["odds"], "book": under["book"],
-                    "edge": round(bt - mt, 1), "note": f"Model total {mt}"
+                    "edge": round(bt - mt, 1), "note": f"Model total {mt}",
+                    "deep_link": under["deep_link"]
                 })
 
     recs.sort(key=lambda x: -x["edge"])
@@ -171,52 +176,54 @@ def write_html(recs):
         return f"+{n}" if n > 0 else str(n)
 
     updated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    html = f'''<!DOCTYPE html>
+    html = """<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
   <title>NFL Plays</title>
   <style>
-    :root {{ --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; --amber:#fbbf24; }}
-    * {{ box-sizing:border-box; margin:0; padding:0; }}
-    body {{ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:14px; max-width:640px; margin:0 auto; }}
-    header {{ margin-bottom:16px; }}
-    h1 {{ font-size:1.25rem; font-weight:600; }}
-    .meta {{ color:var(--muted); font-size:0.78rem; margin-top:3px; }}
-    .play {{ background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }}
-    .pick {{ font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }}
-    .game {{ font-size:0.9rem; color:var(--muted); margin-bottom:6px; }}
-    .details {{ font-size:0.85rem; }}
-    .empty {{ text-align:center; color:var(--muted); padding:30px 10px; }}
-    footer {{ margin-top:18px; font-size:0.72rem; color:var(--muted); text-align:center; }}
-    a {{ color:var(--muted); }}
+    :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; --amber:#fbbf24; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:14px; max-width:640px; margin:0 auto; }
+    header { margin-bottom:16px; }
+    h1 { font-size:1.25rem; font-weight:600; }
+    .meta { color:var(--muted); font-size:0.78rem; margin-top:3px; }
+    .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
+    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; text-decoration:none; display:block; }
+    .pick:hover { text-decoration:underline; }
+    .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
+    .details { font-size:0.85rem; }
+    .empty { text-align:center; color:var(--muted); padding:30px 10px; }
+    footer { margin-top:18px; font-size:0.72rem; color:var(--muted); text-align:center; }
+    a { color:var(--muted); }
   </style>
 </head>
 <body>
   <header>
     <h1>NFL – Numbers You Can Bet</h1>
-    <div class="meta">Updated {updated} · DK + FD · Clear model edges only</div>
+    <div class="meta">Updated """ + updated + """ · Tap the green text to open the book</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
-'''
+"""
     if not recs:
         html += '<div class="empty">No clear edges right now. More games appear as lines post.</div>'
     else:
         for r in recs:
+            link = r.get("deep_link") or "#"
             html += f'''<div class="play">
-  <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>
+  <a class="pick" href="{link}" target="_blank" rel="noopener">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</a>
   <div class="game">{r["game"]}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
 </div>'''
-    html += '''
+    html += """
   <footer>
-    Green = the actual bet. Same style as the college board.<br>
+    Green text is a link. Tap it to open the book with the bet (when the book supports it).<br>
     Ratings are early/rough and will improve.
   </footer>
 </body>
 </html>
-'''
+"""
     Path("nfl/board.html").write_text(html)
     print(f"Wrote nfl/board.html with {len(recs)} plays")
 
