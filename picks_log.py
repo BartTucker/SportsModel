@@ -78,6 +78,8 @@ def save_picks(league, model_version, recs):
     new_rows = []
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for r in recs:
+        if needs_review(r):
+            continue  # guardrail: held back for review, never logged as a green play
         side = r.get("side") or side_of(r["market"], r["pick"])
         keys = {(league, r["game"], r["market"], side)}
         if r.get("event_id"):
@@ -112,3 +114,26 @@ def save_picks(league, model_version, recs):
 
     write_rows(rows + new_rows)
     print(f"Logged {len(new_rows)} new {league} picks")
+
+
+# Guardrail: an edge this large is more likely a data or model error than a real edge.
+REVIEW_LIMITS = {"Total": 15.0, "Spread": 10.0}
+
+
+def needs_review(r):
+    limit = REVIEW_LIMITS.get(r.get("market"))
+    try:
+        edge = float(r.get("edge"))
+    except (TypeError, ValueError):
+        return False
+    return limit is not None and edge > limit
+
+
+def split_review(recs):
+    """Return (green plays, held-back review plays)."""
+    green = [r for r in recs if not needs_review(r)]
+    review = [r for r in recs if needs_review(r)]
+    for r in review:
+        print(f"REVIEW: {r['game']} | {r['market']} | {r['pick']} | edge {r['edge']} "
+              f"exceeds {REVIEW_LIMITS[r['market']]:g} pts; not logged")
+    return green, review

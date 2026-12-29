@@ -212,7 +212,7 @@ def build_recs(rows):
     recs.sort(key=lambda x: -x["edge"])
     return recs
 
-def write_html(recs):
+def write_html(recs, review=()):
     def fmt(n):
         return f"+{n}" if n > 0 else str(n)
 
@@ -235,6 +235,9 @@ def write_html(recs):
     .pick:hover { text-decoration:underline; }
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
+    .review { border:1px dashed var(--amber); }
+    .review .pick { color:var(--amber); }
+    .review-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
     .empty { text-align:center; color:var(--muted); padding:30px 10px; }
     footer { margin-top:18px; font-size:0.72rem; color:var(--muted); text-align:center; }
     a { color:var(--muted); }
@@ -266,6 +269,14 @@ def write_html(recs):
   <div class="game">{r["game"]}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
 </div>'''
+    if review:
+        html += '<div class="review-title">Held for review · edge over 15 pts (total) or 10 pts (spread) · not logged</div>'
+        for r in review:
+            html += f'<div class="play review">'
+            html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>'
+            html += f'<div class="game">{r["game"]}</div>'
+            html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>'
+            html += '</div>'
     html += """
   <footer>
     Green text is a link. Tap it to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
@@ -281,7 +292,9 @@ if __name__ == "__main__":
     from picks_log import save_picks
     rows = fetch_odds()
     recs = build_recs(rows)
-    write_html(recs)
+    from picks_log import split_review
+    recs, review = split_review(recs)
+    write_html(recs, review)
     save_picks("cbb", "cbb-v1", recs)
     from close_lines import update_closing
     update_closing("cbb", rows)
