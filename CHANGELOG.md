@@ -4,6 +4,9 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### feat: expand the overall record into a list of picks
+- **What changed:** On `record.html`, clicking the overall W-L-P in Live record opens every graded clean pick, newest first. Green dots mark wins, red dots losses and gray dots pushes. Each pick shows its Eastern start time, league, game, line and odds, grade, final score and CLV when available. Pending picks are in a separate collapsed group; flagged picks remain excluded.
+
 ### fix: loop scheduled board updates every 10 minutes
 - **What changed:** Update Boards now starts at minutes 7 and 37 of each hour. Each scheduled run performs five full updates in one job, starting ten minutes apart, and commits and pushes after every update. The job times out after 58 minutes and remains serialized by the existing concurrency group. Manual runs default to one update and accept a `loops` input from 1 to 5.
 - **Failures:** A failed script is logged, its partial output is restored, and the remaining scripts and later iterations continue. The job fails at the end only if no iteration succeeded.
