@@ -12,7 +12,8 @@
     h1 { font-size:1.25rem; font-weight:600; }
     .meta { color:var(--muted); font-size:0.78rem; margin-top:3px; }
     .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
-    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }
+    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; text-decoration:none; display:block; }
+    .pick:hover { text-decoration:underline; }
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
     .empty { text-align:center; color:var(--muted); padding:30px 10px; }
@@ -23,20 +24,20 @@
 <body>
   <header>
     <h1>NFL – Numbers You Can Bet</h1>
-    <div class="meta">Updated 2026-12-29 03:47 UTC · DK + FD · Clear model edges only</div>
+    <div class="meta">Updated 2026-12-29 04:15 UTC · Tap the green text to open the book</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
 <div class="play">
-  <div class="pick">Philadelphia Eagles +17.5 (-116) @draftkings</div>
-  <div class="game">Philadelphia Eagles @ San Francisco 49ers</div>
-  <div class="details">Spread · Model edge ~15.0 pts · Model fair ~-2.5</div>
+  <a class="pick" href="https://api.sharpapi.io/api/v1/deeplink/51861687829504?state=pa" target="_blank" rel="noopener">Baltimore Ravens +7.5 (-105) @fanduel</a>
+  <div class="game">Baltimore Ravens @ Cincinnati Bengals</div>
+  <div class="details">Spread · Model edge ~5.0 pts · Model fair ~-2.5</div>
 </div><div class="play">
-  <div class="pick">Over 41.5 (-109) @draftkings</div>
-  <div class="game">Philadelphia Eagles @ San Francisco 49ers</div>
-  <div class="details">Total · Model edge ~9.0 pts · Model total 50.5</div>
+  <a class="pick" href="https://api.sharpapi.io/api/v1/deeplink/45742408886887?state=pa" target="_blank" rel="noopener">Under 51.5 (-104) @draftkings</a>
+  <div class="game">Baltimore Ravens @ Cincinnati Bengals</div>
+  <div class="details">Total · Model edge ~3.0 pts · Model total 48.5</div>
 </div>
   <footer>
-    Green = the actual bet. Same style as the college board.<br>
+    Green text is a link. Tap it to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
     Ratings are early/rough and will improve.
   </footer>
 </body>
