@@ -35,7 +35,7 @@ def explain_pick(r, home, away, proj, ratings, home_edge, home_label):
         off = scale * (ho - ao) / 2
         deff = scale * (ad - hd) / 2
         factors = [("offense", off), ("defense", deff), ("home", home_edge)]
-        kind, value = max(factors, key=lambda x: abs(x[1]))
+        kind, value = max(factors[:2] if home_edge == 0 else factors, key=lambda x: abs(x[1]))
         if kind == "home":
             kind2, value2 = max(factors[:2], key=lambda x: abs(x[1]))
             main = f"Biggest factor: {home} {home_label} (+{home_edge:g} pts)"
@@ -47,6 +47,11 @@ def explain_pick(r, home, away, proj, ratings, home_edge, home_label):
                 f"{main}; includes {home} {home_label} +{home_edge:g}.",
                 f"{main}; {home_label} +{home_edge:g}.",
                 f"{main}.",
+            ]
+        if home_edge == 0:
+            candidates = [
+                f"{main}; neutral site - no home edge.",
+                "neutral site - no home edge.",
             ]
     else:
         total = proj["exp_total"]

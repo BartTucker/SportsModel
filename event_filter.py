@@ -93,29 +93,104 @@ def _norm(name):
     return " ".join(re.sub(r"[().,]", " ", str(name or "").lower()).split())
 
 
-def fetch_espn_day(day):
-    urls = [
-        f"https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard?dates={day}&groups={group}&limit=1000"
-        for group in ("80", "81")
-    ]
-    events = []
-    for group, url in zip(("80", "81"), urls):
-        fallback = url.replace("https://site.api.espn.com/apis/site/v2/", "https://site.web.api.espn.com/apis/site/v2/")
-        last_error = None
-        for candidate in (url, fallback):
-            try:
-                req = urllib.request.Request(candidate, headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(req, timeout=15) as resp:
-                    data = json.load(resp)
-                if not isinstance(data, dict) or not isinstance(data.get("events"), list):
-                    raise ValueError("ESPN response has no events list")
-                events.extend(data["events"])
-                break
-            except Exception as e:
-                last_error = e
-        else:
-            raise RuntimeError(f"ESPN scoreboard {day} group {group}: {last_error}")
+_ESPN_RAW = {}
 
+
+def _espn_raw(league, day):
+    key = (league, day)
+    if key in _ESPN_RAW:
+        cached = _ESPN_RAW[key]
+        if isinstance(cached, Exception):
+            raise cached
+        return cached
+    try:
+        if league == "cfb":
+            paths = [("football/college-football", group, 1000) for group in ("80", "81")]
+        else:
+            paths = [("basketball/mens-college-basketball", "50", 500)]
+        events = []
+        for sport, group, limit in paths:
+            url = f"https://site.api.espn.com/apis/site/v2/sports/{sport}/scoreboard?dates={day}&groups={group}&limit={limit}"
+            fallback = url.replace("https://site.api.espn.com/apis/site/v2/", "https://site.web.api.espn.com/apis/site/v2/")
+            last_error = None
+            for candidate in (url, fallback):
+                try:
+                    req = urllib.request.Request(candidate, headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        data = json.load(resp)
+                    if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+                        raise ValueError("ESPN response has no events list")
+                    events.extend(data["events"])
+                    break
+                except Exception as e:
+                    last_error = e
+            else:
+                raise RuntimeError(f"ESPN scoreboard {day} group {group}: {last_error}")
+        _ESPN_RAW[key] = events
+        return events
+    except Exception as e:
+        _ESPN_RAW[key] = e
+        raise
+
+
+def home_edge_for(events_markets, home, away, league, match_team):
+    """Return the per-game home edge, using ESPN's neutral-site marker."""
+    default = 2.5 if league == "cfb" else 3.2
+    start = None
+    for market in events_markets.values():
+        for p in market.values():
+            start = parse_time(p.get("event_start_time"))
+            if start:
+                break
+        if start:
+            break
+    if start is None:
+        return default
+    day = start.astimezone(ET).date()
+    try:
+        events = _espn_raw(league, day.strftime("%Y%m%d"))
+    except Exception as e:
+        print(f"Warning: {e}; using fallback home edge for {league} {day}")
+        events = []
+    hkey, akey = match_team(home), match_team(away)
+    if hkey and akey:
+        for e in events:
+            start_espn = parse_time(e.get("date"))
+            if start_espn is None:
+                continue
+            competitions = e.get("competitions") or []
+            if not competitions:
+                continue
+            c = competitions[0]
+            start_espn = parse_time(c.get("date")) or start_espn
+            if start_espn.astimezone(ET).date() != day:
+                continue
+            sides = {t.get("homeAway"): t.get("team") or {} for t in c.get("competitors") or []}
+            if not sides.get("home") or not sides.get("away"):
+                continue
+
+            def team_key(t):
+                # ESPN's location is the school name; check it first.
+                for k in ("location", "displayName", "shortDisplayName"):
+                    if t.get(k):
+                        matched = match_team(str(t[k]))
+                        if matched:
+                            return matched
+                return None
+
+            eh, ea = team_key(sides["home"]), team_key(sides["away"])
+            if {eh, ea} == {hkey, akey} and hkey != akey:
+                neutral = c.get("neutralSite")
+                if isinstance(neutral, bool):
+                    return 0.0 if neutral else default
+    md = (day.month, day.day)
+    if league == "cfb" and (md >= (12, 13) or md <= (1, 20)):
+        return 0.0
+    return default
+
+
+def fetch_espn_day(day):
+    events = _espn_raw("cfb", day)
     games = []
     for e in events:
         status = (e.get("status") or {}).get("type") or {}

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html
 from picks_log import grade_for, needs_review
-from event_filter import filter_scheduled, rejection
+from event_filter import home_edge_for, filter_scheduled, rejection
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
@@ -164,7 +164,7 @@ def _sel_matches(key, sel):
     sel = re.sub(r"\s+[+-]?\d+(?:\.\d+)?$", "", str(sel).strip())
     return match_team(sel) == key
 
-def project(home_key, away_key):
+def project(home_key, away_key, home_edge=None):
     if not home_key or not away_key or home_key not in RATINGS or away_key not in RATINGS:
         return None
     ho, hd = RATINGS[home_key]
@@ -174,7 +174,7 @@ def project(home_key, away_key):
     # (22 - opponent defense), which made a strong defense help the opponent.
     home_pts = (ho + ad) / 2
     away_pts = (ao + hd) / 2
-    margin = (home_pts - away_pts) + HOME
+    margin = (home_pts - away_pts) + (HOME if home_edge is None else home_edge)
     total = home_pts + away_pts
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
 
@@ -238,10 +238,12 @@ def fetch_odds():
         away = (r.get("away_team") or "").strip()
         home = (r.get("home_team") or "").strip()
         if away and home:
-            games.setdefault(f"{away} @ {home}", (home, away))
-    for name, (home, away) in games.items():
+            games.setdefault(f"{away} @ {home}", (home, away, r.get("event_start_time")))
+    for name, (home, away, start) in games.items():
         proj = project(match_team(home), match_team(away))
         if proj:
+            edge = home_edge_for({"game": {0: {"event_start_time": start}}}, home, away, "cfb", match_team)
+            proj = project(match_team(home), match_team(away), home_edge=edge)
             print(f"CFB game evaluated: {name} | model home margin {proj['exp_margin']} | model total {proj['exp_total']}")
         else:
             print(f"CFB game skipped (missing rating): {name}")
@@ -287,6 +289,10 @@ def build_recs(rows):
         proj = project(home_key, away_key)
         if not proj:
             continue
+        home_edge = home_edge_for(mkts, home_full, away_full, "cfb", match_team)
+        if home_edge == 0:
+            proj = project(home_key, away_key, home_edge=0.0)
+        print(f"CFB home edge: {name} | {home_edge:g}")
 
         home_spread = away_spread = None
         for (sel, line), p in mkts.get("point_spread", {}).items():
@@ -359,7 +365,8 @@ def build_recs(rows):
     for r in recs:
         away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
         home_key, away_key = match_team(home_full), match_team(away_full)
-        r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME, "home field")
+        home_edge = home_edge_for({r["market"]: {0: r}}, home_full, away_full, "cfb", match_team)
+        r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key, home_edge=home_edge), RATINGS, home_edge, "home field")
 
     # Sportsbooks may use different spellings for the same teams. Show only
     # one recommendation per event and market, preserving an actual feed name

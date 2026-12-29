@@ -4,6 +4,15 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### fix: remove home advantage at CFB and CBB neutral sites
+- **What changed:** CFB and CBB match SharpAPI events to ESPN's public scoreboard by Eastern date and both teams. ESPN data is cached for each date within a run, and CFB reuses the downloads already made by its schedule filter. Neutral-site spread projections use no home advantage. Campus games retain CFB home field (2.5) and CBB home court (3.2).
+- **Fallback:** An unmatched CFB game from Dec 13 through Jan 20 is treated as neutral unless ESPN identifies a matching campus game. Unmatched CBB games and CFB games outside that window retain home advantage.
+- **Explanations:** Neutral-site spread picks now say "neutral site - no home edge". A dash replaces the comma because the record page splits saved notes on commas. Totals, letter-grade logic, NFL, and NBA are unchanged.
+- **Old behavior:** CFB and CBB always added home advantage to the listed home team, including bowls and basketball tournaments.
+- **Verification:** Changed scripts compile; mocked tests cover neutral games, campus games, unmatched games, fallback date boundaries, caching, and ESPN failures.
+
+## 2026-12-29
+
 ### fix: NBA and CBB projection formula
 - **What changed:** `project()` in `update_nba.py` and `update_cbb.py` now uses the standard efficiency form: each team's points = pace × (team offense + opponent defense) / 2 / 100. Home court (NBA 2.8, CBB 3.2) and pace are unchanged. NFL is unchanged.
 - **Old behavior:** points = pace × (offense / 100 + (1 − opponent defense / 100)). This subtracted the opponent's defense rating instead of adding it, which deflated totals and reversed how defense affected spreads.
