@@ -7,11 +7,13 @@ import os
 import json
 import urllib.request
 import time
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html
 from picks_log import grade_for
+from event_filter import filter_scheduled, rejection
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
@@ -70,7 +72,7 @@ ALIASES = {
     "oklahoma state": "Oklahoma State", "west virginia": "West Virginia",
     "cincinnati": "Cincinnati", "houston": "Houston", "ucf": "UCF",
     "arizona": "Arizona", "arizona state": "Arizona State", "colorado": "Colorado",
-    "utah state": "Utah State", "fresno": "Fresno State", "san diego": "San Diego State",
+    "utah state": "Utah State", "fresno": "Fresno State",
     "unlv": "UNLV", "oregon state": "Oregon State", "washington state": "Washington State",
     "stanford": "Stanford", "california": "California", "ucla": "UCLA",
     "duke": "Duke", "north carolina": "North Carolina", "virginia": "Virginia",
@@ -81,7 +83,7 @@ ALIASES = {
     "minnesota": "Minnesota", "nebraska": "Nebraska", "northwestern": "Northwestern",
     "arkansas": "Arkansas", "mississippi state": "Mississippi State",
     "south carolina": "South Carolina", "kentucky": "Kentucky", "vanderbilt": "Vanderbilt",
-    "texas a&m": "Texas A&M", "a&m": "Texas A&M",
+    "texas a&m": "Texas A&M",
     "arkansas state": "Arkansas State", "coastal carolina": "Coastal Carolina",
     "marshall": "Marshall", "georgia southern": "Georgia Southern",
     "old dominion": "Old Dominion",
@@ -89,24 +91,78 @@ ALIASES = {
 
 HOME = 2.5
 
-def match_team(name: str):
-    """Map a team name to its RATINGS key.
+ALIASES.update({
+    **{k.lower(): k for k in RATINGS},
+    "miami fl": "Miami", "miami florida": "Miami", "miami fla": "Miami",
+    "university of miami": "Miami",
+    "app state": "Appalachian State", "appalachian st": "Appalachian State",
+    "cal": "California", "pitt": "Pittsburgh", "southern california": "USC",
+    "mississippi": "Ole Miss", "louisiana state": "LSU",
+    "central florida": "UCF", "brigham young": "BYU",
+    "southern methodist": "SMU", "north carolina state": "NC State",
+    "texas christian": "TCU",
+})
 
-    Uses the longest alias contained in the name, so a longer name is not
-    shadowed by a shorter alias listed earlier (e.g. "Oklahoma State" used to
-    match "oklahoma", "Arkansas" used to match "kansas").
-    """
-    n = name.lower().strip()
-    best = None
-    best_len = 0
-    for a, k in ALIASES.items():
-        if a in n and len(a) > best_len:
-            best, best_len = k, len(a)
-    return best
+MASCOTS = {
+    "Georgia": "bulldogs", "Ohio State": "buckeyes", "Alabama": "crimson tide", "Michigan": "wolverines",
+    "Texas": "longhorns", "Oregon": "ducks", "Penn State": "nittany lions", "Notre Dame": "fighting irish",
+    "Clemson": "tigers", "LSU": "tigers", "Florida State": "seminoles", "USC": "trojans",
+    "Oklahoma": "sooners", "Tennessee": "volunteers", "Missouri": "tigers", "Ole Miss": "rebels",
+    "Washington": "huskies", "Utah": "utes", "Kansas State": "wildcats", "Iowa": "hawkeyes",
+    "Wisconsin": "badgers", "Michigan State": "spartans", "Auburn": "tigers", "Florida": "gators",
+    "Miami": "hurricanes", "NC State": "wolfpack", "Louisville": "cardinals", "Boise State": "broncos",
+    "Liberty": "flames", "Tulane": "green wave", "Memphis": "tigers", "SMU": "mustangs",
+    "James Madison": "dukes", "Appalachian State": "mountaineers", "Troy": "trojans", "South Alabama": "jaguars",
+    "Army": "black knights", "Navy": "midshipmen", "Air Force": "falcons", "BYU": "cougars",
+    "Kansas": "jayhawks", "Iowa State": "cyclones", "TCU": "horned frogs", "Baylor": "bears",
+    "Texas Tech": "red raiders", "Oklahoma State": "cowboys", "West Virginia": "mountaineers", "Cincinnati": "bearcats",
+    "Houston": "cougars", "UCF": "knights", "Arizona": "wildcats", "Arizona State": "sun devils",
+    "Colorado": "buffaloes", "Utah State": "aggies", "Fresno State": "bulldogs", "San Diego State": "aztecs",
+    "UNLV": "rebels", "Oregon State": "beavers", "Washington State": "cougars", "Stanford": "cardinal",
+    "California": "golden bears", "UCLA": "bruins", "Duke": "blue devils", "North Carolina": "tar heels",
+    "Virginia": "cavaliers", "Virginia Tech": "hokies", "Pittsburgh": "panthers", "Syracuse": "orange",
+    "Boston College": "eagles", "Wake Forest": "demon deacons", "Georgia Tech": "yellow jackets", "Maryland": "terrapins",
+    "Rutgers": "scarlet knights", "Indiana": "hoosiers", "Purdue": "boilermakers", "Illinois": "fighting illini",
+    "Minnesota": "golden gophers", "Nebraska": "cornhuskers", "Northwestern": "wildcats", "Arkansas": "razorbacks",
+    "Mississippi State": "bulldogs", "South Carolina": "gamecocks", "Kentucky": "wildcats", "Vanderbilt": "commodores",
+    "Texas A&M": "aggies", "Arkansas State": "red wolves", "Coastal Carolina": "chanticleers", "Marshall": "thundering herd",
+    "Georgia Southern": "eagles", "Old Dominion": "monarchs",
+}
+
+def _norm_team(name):
+    n = re.sub(r"[().,]", " ", str(name or "").lower())
+    n = " ".join(n.split())
+    n = re.sub(r"\bst$", "state", n)
+    n = re.sub(r"\bst\b(?= )", "state", n)
+    return n
+
+ALIASES = {_norm_team(a): k for a, k in ALIASES.items()}
+MASCOT_VARIANTS = {"NC State": ("wolfpack", "wolf pack"), "Minnesota": ("golden gophers",),
+                   "Tennessee": ("volunteers", "vols")}
+
+def match_team(name: str):
+    """Match a whole school name or alias, optionally followed by its own mascot."""
+    n = _norm_team(name)
+    if not n:
+        return None
+    if n == "san diego aztecs":
+        return "San Diego State"
+    if n in ALIASES:
+        return ALIASES[n]
+    for a in sorted(ALIASES, key=len, reverse=True):
+        if n.startswith(a + " "):
+            k = ALIASES[a]
+            rest = n[len(a):].strip()
+            if rest == MASCOTS[k] or rest in MASCOT_VARIANTS.get(k, ()):
+                return k
+    return None
 
 def _sel_matches(key, sel):
-    """True if spread selection sel refers to team key (longest alias wins)."""
-    return bool(key) and match_team(sel) == key
+    """True if spread selection sel refers to team key."""
+    if not key or not sel:
+        return False
+    sel = re.sub(r"\s+[+-]?\d+(?:\.\d+)?$", "", str(sel).strip())
+    return match_team(sel) == key
 
 def project(home_key, away_key):
     if not home_key or not away_key or home_key not in RATINGS or away_key not in RATINGS:
@@ -175,7 +231,10 @@ def fetch_odds():
         print(f"Warning: stopped fetching odds with more data available ({len(all_rows)} rows)")
     print(f"Fetched {len(all_rows)} odds rows")
     games = {}
+    now = datetime.now(timezone.utc)
     for r in all_rows:
+        if rejection(r, "cfb", now):
+            continue
         away = (r.get("away_team") or "").strip()
         home = (r.get("home_team") or "").strip()
         if away and home:
@@ -189,6 +248,7 @@ def fetch_odds():
     return all_rows
 
 def build_recs(rows):
+    rows = filter_scheduled(rows, "cfb", match_team)
     events = defaultdict(lambda: defaultdict(dict))
     for r in rows:
         if not r.get("is_main_line"):

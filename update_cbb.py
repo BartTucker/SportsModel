@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html
 from picks_log import grade_for
+from event_filter import filter_scheduled
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
@@ -151,6 +152,7 @@ def fetch_odds():
     return all_rows
 
 def build_recs(rows):
+    rows = filter_scheduled(rows, "cbb")
     events = defaultdict(lambda: defaultdict(dict))
     for r in rows:
         if not r.get("is_main_line"):
