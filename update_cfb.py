@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html
-from picks_log import grade_for
+from picks_log import grade_for, needs_review
 from event_filter import filter_scheduled, rejection
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
@@ -250,6 +250,7 @@ def fetch_odds():
 def build_recs(rows):
     rows = filter_scheduled(rows, "cfb", match_team)
     events = defaultdict(lambda: defaultdict(dict))
+
     for r in rows:
         if not r.get("is_main_line"):
             continue
@@ -359,6 +360,29 @@ def build_recs(rows):
         away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
         home_key, away_key = match_team(home_full), match_team(away_full)
         r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME, "home field")
+
+    # Sportsbooks may use different spellings for the same teams. Show only
+    # one recommendation per event and market, preserving an actual feed name
+    # so closing-line capture can still find the game.
+    unique = {}
+    for i, r in enumerate(recs):
+        event = r.get("event_id")
+        if not event:
+            unique[("row", i)] = r
+            continue
+        side = r.get("side")
+        if r["market"] == "Spread":
+            side = match_team(side) or side
+        key = (event, r["market"], side)
+        prev = unique.get(key)
+        if prev is None:
+            unique[key] = r
+        elif (needs_review(prev) and not needs_review(r)):
+            unique[key] = r
+        elif needs_review(prev) == needs_review(r):
+            if (r["edge"], r["odds"]) > (prev["edge"], prev["odds"]):
+                unique[key] = r
+    recs = list(unique.values())
 
     recs.sort(key=lambda x: -x["edge"])
     return recs
