@@ -89,7 +89,7 @@ def fetch_odds():
     return all_rows
 
 def build_recs(rows):
-    events = defaultdict(lambda: {"spread": {}, "total": {}})
+    events = defaultdict(lambda: defaultdict(dict))
     for r in rows:
         if not r.get("is_main_line"):
             continue
