@@ -4,6 +4,11 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### feat: show game date and Eastern start time on all four boards
+- **What changed:** Every play card and REVIEW card on the CBB, CFB, NFL and NBA boards shows the game's date and start time next to the matchup, e.g. "Tue Dec 29 · 5:30 PM ET". The shared `start_time_html` helper converts `event_start_time` to America/New_York with `zoneinfo`, so EST and EDT are both handled. Cards with no start time show only the matchup.
+- **Not changed:** Display only. Pick selection, ordering, grades, explanations, deep links, tap behavior, mobile layout and the `picks/picks.csv` schema are unchanged.
+- **Verification:** All changed scripts compile. Mocked renders of all four boards cover play and review cards, UTC dates that cross into the previous Eastern day, EST and EDT, missing or invalid start times, and preservation of existing links, grades and explanations.
+
 ### feat: add moneyline plays to all four boards
 - **What changed:** The CBB, CFB, NFL and NBA odds downloads now include the DraftKings and FanDuel moneyline (`market=point_spread,total_points,moneyline`; pagination limits and pacing unchanged). Each board converts the model's projected home margin - including the neutral-site logic - into a home win probability with a normal CDF: p = Φ(margin / SD), with SD NFL 13.5, CFB 16.0, CBB 11.0, NBA 12.0 (`ML_SD` in `picks_log.py`). The market probability is the no-vig implied probability from that book's two moneyline prices. A side becomes a play when model probability minus market probability is at least 4.0 percentage points (`ML_CUTOFF`). Cards read like "Clemson ML (+145) @draftkings" with market "Moneyline" and the edge in percentage points (pp). Each book is judged on its own prices; if both books qualify on the same team, the larger edge is kept.
 - **Grades and guardrail:** Moneyline grades use `grade_for` with the 4.0 pp cutoff and the same ratio buckets. A moneyline edge over 15 pp is held for review and not logged.

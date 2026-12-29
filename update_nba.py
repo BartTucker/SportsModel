@@ -10,7 +10,7 @@ import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from pick_reasoning import explain_pick, why_html
+from pick_reasoning import explain_pick, why_html, start_time_html
 from picks_log import grade_for, moneyline_recs, mark_correlated
 from event_filter import filter_scheduled
 
@@ -315,7 +315,7 @@ def write_html(recs, review=()):
                 link = link + sep + "state=pa"
             html += f'''<a class="play" href="{link}" target="_blank" rel="noopener">
   <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">{grade_for(r["market"], "nba", r["edge"])}</span></div>
-  <div class="game">{r["game"]}</div>
+  <div class="game">{r["game"]}{start_time_html(r)}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} {"pp" if r["market"] == "Moneyline" else "pts"} · {r["note"]}</div>
   {why_html(r)}
 </a>'''
@@ -324,7 +324,7 @@ def write_html(recs, review=()):
         for r in review:
             html += f'<div class="play review">'
             html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">review</span></div>'
-            html += f'<div class="game">{r["game"]}</div>'
+            html += f'<div class="game">{r["game"]}{start_time_html(r)}</div>'
             html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} {"pp" if r["market"] == "Moneyline" else "pts"} · {r["note"]}</div>'
             html += why_html(r)
             html += '</div>'

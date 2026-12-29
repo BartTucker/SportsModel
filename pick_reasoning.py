@@ -1,5 +1,7 @@
 """Short, deterministic explanations built only from the boards' model ratings."""
+from datetime import datetime, timezone
 from html import escape
+from zoneinfo import ZoneInfo
 
 
 def _spread_driver(kind, value, home, away, H, A):
@@ -103,3 +105,21 @@ def explain_pick(r, home, away, proj, ratings, home_edge, home_label):
 def why_html(r):
     why = r.get("why")
     return f'<div class="why">{escape(str(why))}</div>' if why else ""
+
+
+def start_time_html(r):
+    """Return the game's Eastern start time for a board card, or nothing if unavailable."""
+    value = r.get("event_start_time")
+    if not value:
+        return ""
+    try:
+        dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        dt = dt.astimezone(ZoneInfo("America/New_York"))
+    except (ValueError, TypeError, OverflowError):
+        return ""
+    hour = dt.hour % 12 or 12
+    ampm = "AM" if dt.hour < 12 else "PM"
+    label = f"{dt.strftime('%a %b')} {dt.day} · {hour}:{dt.minute:02d} {ampm} ET"
+    return " · " + escape(label)
