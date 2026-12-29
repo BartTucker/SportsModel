@@ -25,15 +25,24 @@ jobs:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         run: python update_cbb.py
 
+      - name: Pause to respect rate limit
+        run: sleep 12
+
       - name: Update College Football board
         env:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         run: python update_cfb.py
 
+      - name: Pause to respect rate limit
+        run: sleep 12
+
       - name: Update NFL board
         env:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         run: python update_nfl.py
+
+      - name: Pause to respect rate limit
+        run: sleep 12
 
       - name: Update NBA board
         env:
