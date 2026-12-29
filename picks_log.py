@@ -114,7 +114,7 @@ def save_picks(league, model_version, recs):
             "odds": r.get("odds", ""),
             "book": r.get("book", ""),
             "edge": r.get("edge", ""),
-            "note": r.get("note", ""),
+            "note": r.get("why") or r.get("note", ""),
             "timestamp_utc": now,
             "odds_id": r.get("id", ""),
             "event_id": r.get("event_id", "") or "",
