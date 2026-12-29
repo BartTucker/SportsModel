@@ -112,7 +112,8 @@ def build_recs(rows):
         key = (sel, line)
         current = events[name][mt].get(key)
         if current is None or odds > current["odds"]:
-            events[name][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "id": oid, "sel": sel}
+            events[name][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "id": oid, "sel": sel,
+                                     "event_id": r.get("event_id") or "", "event_start_time": r.get("event_start_time") or ""}
 
     recs = []
     for name, mkts in sorted(events.items()):
@@ -143,7 +144,10 @@ def build_recs(rows):
                     "edge": round(edge, 1),
                     "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
                     "deep_link": home_spread["deep_link"],
-                    "id": home_spread.get("id")
+                    "id": home_spread.get("id"),
+                    "line": home_spread["line"], "side": home_full,
+                    "event_id": home_spread.get("event_id", ""),
+                    "event_start_time": home_spread.get("event_start_time", ""),
                 })
             elif edge <= -1.5 and away_spread:
                 recs.append({
@@ -153,7 +157,10 @@ def build_recs(rows):
                     "edge": round(-edge, 1),
                     "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
                     "deep_link": away_spread["deep_link"],
-                    "id": away_spread.get("id")
+                    "id": away_spread.get("id"),
+                    "line": away_spread["line"], "side": away_full,
+                    "event_id": away_spread.get("event_id", ""),
+                    "event_start_time": away_spread.get("event_start_time", ""),
                 })
 
         over = under = None
@@ -171,7 +178,10 @@ def build_recs(rows):
                     "pick": f"Over {bt}", "odds": over["odds"], "book": over["book"],
                     "edge": round(mt - bt, 1), "note": f"Model total {mt}",
                     "deep_link": over["deep_link"],
-                    "id": over.get("id")
+                    "id": over.get("id"),
+                    "line": bt, "side": "Over",
+                    "event_id": over.get("event_id", ""),
+                    "event_start_time": over.get("event_start_time", ""),
                 })
             elif mt <= bt - 2.5:
                 recs.append({
@@ -179,7 +189,10 @@ def build_recs(rows):
                     "pick": f"Under {bt}", "odds": under["odds"], "book": under["book"],
                     "edge": round(bt - mt, 1), "note": f"Model total {mt}",
                     "deep_link": under["deep_link"],
-                    "id": under.get("id")
+                    "id": under.get("id"),
+                    "line": bt, "side": "Under",
+                    "event_id": under.get("event_id", ""),
+                    "event_start_time": under.get("event_start_time", ""),
                 })
 
     recs.sort(key=lambda x: -x["edge"])

@@ -1,52 +1,114 @@
 import csv
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 PICKS_FILE = Path("picks/picks.csv")
 HEADERS = [
     "pick_id", "model_version", "league", "game", "market", "pick",
-    "line", "odds", "book", "edge", "note", "timestamp_utc", "odds_id"
+    "line", "odds", "book", "edge", "note", "timestamp_utc", "odds_id",
+    "event_id", "event_start_time", "close_line", "close_odds", "close_captured_at",
+    "home_score", "away_score", "result", "clv", "flag",
+    "snap_line", "snap_odds", "snap_captured_at",
 ]
+
+_LINE_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*$")
+
+
+def parse_line(pick):
+    """Line taken, parsed from the end of the pick text ('Over 141.5', 'Clemson +10.5')."""
+    m = _LINE_RE.search(pick or "")
+    return m.group(1) if m else ""
+
+
+def side_of(market, pick):
+    """Side of the bet without the line: 'Over'/'Under' for totals, team name for spreads."""
+    p = (pick or "").strip()
+    if market == "Total":
+        return p.split()[0] if p else ""
+    return _LINE_RE.sub("", p).strip()
+
+
+def _fmt_line(v):
+    try:
+        return f"{float(v):g}"
+    except (TypeError, ValueError):
+        return "" if v is None else str(v)
+
+
+def make_pick_id(league, r):
+    side = r.get("side") or side_of(r["market"], r["pick"])
+    key = r.get("event_id") or r["game"]
+    return f"{league}|{key}|{r['market']}|{side}"
+
+
+def _keys(league, row):
+    """Identity keys for a logged row: event_id-based and game-based, both without the line."""
+    side = side_of(row.get("market", ""), row.get("pick", ""))
+    keys = set()
+    if row.get("event_id"):
+        keys.add((league, row["event_id"], row.get("market", ""), side))
+    keys.add((league, row.get("game", ""), row.get("market", ""), side))
+    return keys
+
+
+def read_rows():
+    if not PICKS_FILE.exists():
+        return []
+    with PICKS_FILE.open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def write_rows(rows):
+    PICKS_FILE.parent.mkdir(exist_ok=True)
+    with PICKS_FILE.open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=HEADERS, extrasaction="ignore")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({h: row.get(h, "") for h in HEADERS})
+
 
 def save_picks(league, model_version, recs):
     PICKS_FILE.parent.mkdir(exist_ok=True)
+    rows = read_rows()
     existing = set()
-    if PICKS_FILE.exists():
-        with PICKS_FILE.open() as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                existing.add(row.get("pick_id", ""))
+    for row in rows:
+        existing |= _keys(row.get("league", ""), row)
 
     new_rows = []
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for r in recs:
-        pid = f"{league}|{r['game']}|{r['market']}|{r['pick']}"
-        if pid in existing:
+        side = r.get("side") or side_of(r["market"], r["pick"])
+        keys = {(league, r["game"], r["market"], side)}
+        if r.get("event_id"):
+            keys.add((league, r["event_id"], r["market"], side))
+        if keys & existing:
             continue
+        existing |= keys
+        line = r.get("line")
+        if line is None or line == "":
+            line = parse_line(r["pick"])
         new_rows.append({
-            "pick_id": pid,
+            "pick_id": make_pick_id(league, r),
             "model_version": model_version,
             "league": league,
             "game": r["game"],
             "market": r["market"],
             "pick": r["pick"],
-            "line": r.get("edge", ""),
+            "line": _fmt_line(line),
             "odds": r.get("odds", ""),
             "book": r.get("book", ""),
             "edge": r.get("edge", ""),
             "note": r.get("note", ""),
             "timestamp_utc": now,
             "odds_id": r.get("id", ""),
+            "event_id": r.get("event_id", "") or "",
+            "event_start_time": r.get("event_start_time", "") or "",
         })
 
     if not new_rows:
         print(f"No new {league} picks to log")
         return
 
-    write_header = not PICKS_FILE.exists()
-    with PICKS_FILE.open("a", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=HEADERS)
-        if write_header:
-            writer.writeheader()
-        writer.writerows(new_rows)
+    write_rows(rows + new_rows)
     print(f"Logged {len(new_rows)} new {league} picks")
