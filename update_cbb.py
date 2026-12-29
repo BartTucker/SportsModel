@@ -61,8 +61,11 @@ def project(home_key, away_key):
     ho, hd, hp = RATINGS[home_key]
     ao, ad, ap = RATINGS[away_key]
     poss = (hp + ap) / 2
-    home_pts = poss * ((ho / 100) + (1.0 - ad / 100))
-    away_pts = poss * ((ao / 100) + (1.0 - hd / 100))
+    # Standard efficiency form: points per 100 = (team off + opponent def) / 2,
+    # scaled by pace. (The old form, off/100 + (1 - opp_def/100), subtracted the
+    # opponent's defense and deflated totals.)
+    home_pts = poss * ((ho + ad) / 2) / 100
+    away_pts = poss * ((ao + hd) / 2) / 100
     margin = (home_pts - away_pts) + HOME_COURT
     total = home_pts + away_pts
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
