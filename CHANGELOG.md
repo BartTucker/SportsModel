@@ -112,3 +112,10 @@ On the live line Clemson -3 / Oklahoma State +3: old model Oklahoma State +3 edg
 - **Why:** `update_cfb.py` downloads at most six pages of 50 odds rows and passes that data to closing-line capture. Every recent CFB run reached 300 rows. SharpAPI returns games in chronological order, so earlier games can fill those pages. Both Oklahoma State @ Clemson picks stopped getting snapshots after 2026-12-29 14:50 UTC; the log of the later runs had no spread candidates for that game. The CFB board itself is unchanged.
 - **NBA totals:** if an NBA total still has no marked main line, the snapshot uses the original book's pregame total for the picked side whose implied probability is closest to 50%, or the other free-tier book if needed. Marked main lines always take priority, and live lines are ignored.
 - **Verification:** 10 mocked tests passed, covering missing CFB odds, existing data, fallback books, request errors, closing-line freezing, and NBA alternate totals.
+
+## 2026-12-29
+
+### feat: reasoning under each pick on all four boards
+- **What changed:** CBB, NBA, NFL and CFB boards now show a short muted explanation under every play and every REVIEW card. The shared `pick_reasoning.py` builds it from the model's projection, market line, offense and defense ratings, pace (basketball), and the home edge applied to spreads. New picks save the same explanation in the existing `note` column of `picks/picks.csv`; existing rows and the column schema are unchanged.
+- **Why:** show why the model likes each pick. Projections, pick selection, deep links and tappable cards are unchanged.
+- **Verification:** all scripts compile, and mocked renders across all four boards confirmed unchanged picks and links, explanations of at most 200 characters, and preservation of existing log rows.
