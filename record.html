@@ -56,6 +56,14 @@
     .detail-pick .dot { margin-top:4px; }
     .detail-body { min-width:0; flex:1; overflow-wrap:anywhere; }
     .pending-details { border-top:1px solid var(--border); padding:10px 0 6px; }
+    .final-score { color:var(--muted); margin-top:3px; overflow-wrap:anywhere; }
+    .final-winner { color:var(--text); font-weight:700; }
+    .final-winner-note { display:inline-block; color:var(--text); font-weight:600; }
+    .detail-result { display:inline-flex; align-items:center; gap:5px; margin-top:4px; font-size:0.8rem; font-weight:600; }
+    .detail-result.win { color:var(--green); }
+    .detail-result.loss { color:var(--red); }
+    .detail-result.push { color:#9ca3af; }
+    .table-result { display:inline-flex; align-items:center; gap:5px; }
     .pending-details > summary { cursor:pointer; font-size:0.85rem; font-weight:600; }
   </style>
 </head>
@@ -235,6 +243,25 @@
       return '<span class="badge ' + result + '" title="' + result + '">' + letter + '</span>';
     }
 
+    function finalScoreHTML(r) {
+      const away = num(r.away_score), home = num(r.home_score);
+      if (away === null || home === null) return '<span>Final score unavailable</span>';
+      const parts = String(r.game || '').split(' @ ').map(p => p.trim());
+      if (parts.length !== 2) return '<span>Final: ' + esc(r.away_score) + '–' + esc(r.home_score) + '</span>';
+      const team = (name, score, won) => '<span' + (won ? ' class="final-winner"' : '') + '>' +
+        esc(name) + ' ' + esc(score) + '</span>';
+      const winner = away === home ? 'Tie' : '✓ ' + (away > home ? parts[0] : parts[1]) + ' won';
+      return '<span>Final: </span>' + team(parts[0], r.away_score, away > home) + ' – ' +
+        team(parts[1], r.home_score, home > away) + ' <span class="final-winner-note">' + esc(winner) + '</span>';
+    }
+
+    function resultDotHTML(r) {
+      const result = resultOf(r);
+      if (!result) return '';
+      const label = {win:'Pick won', loss:'Pick lost', push:'Pick pushed'}[result];
+      return '<div class="detail-result ' + result + '">' + label + '</div>';
+    }
+
     function picksTable(rows) {
       if (!rows.length) return '<div class="muted">No picks yet.</div>';
       let html = '<div class="scroll recent"><table><thead><tr><th>Pick</th><th>Result</th><th>CLV</th></tr></thead><tbody>';
@@ -244,13 +271,16 @@
         const hasScore = resultOf(r) && num(r.away_score) !== null && num(r.home_score) !== null;
         const parts = String(r.game || '').split(' @ ');
         const final = hasScore && parts.length === 2
-          ? '<div class="muted">Final: ' + esc(parts[0]) + ' ' + esc(r.away_score) + ', ' + esc(parts[1]) + ' ' + esc(r.home_score) + '</div>'
-          : '';
+          ? '<div class="final-score muted">' + finalScoreHTML(r) + '</div>'
+          : (resultOf(r) ? '<div class="final-score muted">' + finalScoreHTML(r) + '</div>' : '');
         html += '<tr><td><strong>' + esc(r.pick) + '</strong> ' +
           (r.grade ? '<span class="muted">(' + esc(r.grade) + ')</span>' : '') +
           '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) +
           ' · ' + esc(r.game) + '</div><div class="muted">' + et(r.event_start_time || r.timestamp_utc) +
-          '</div>' + final + '</td><td>' + badge(r) + '</td><td>' + clvLabel + '</td></tr>';
+          '</div>' + final + '</td><td>' + (resultOf(r)
+            ? '<span class="table-result"><span class="dot ' + resultOf(r) + '" role="img" aria-label="' +
+              esc(resultOf(r)) + '"></span>' + badge(r) + '</span>'
+            : badge(r)) + '</td><td>' + clvLabel + '</td></tr>';
       });
       return html + '</tbody></table></div>';
     }
@@ -294,10 +324,9 @@
           '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) +
           ' · ' + esc(r.game) + '</div>' +
           '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
-          '<div class="muted">' + (score ? esc(score) : '') +
-          (score && clv !== null ? ' · ' : '') +
-          (clv !== null ? 'CLV ' + esc(signed(clv) + (r.market === 'Moneyline' ? ' pp' : ' pts')) : '') +
-          '</div></div></li>';
+          (score ? '<div class="final-score muted">' + finalScoreHTML(r) + '</div>' + resultDotHTML(r) : '') +
+          (clv !== null ? '<div class="muted">CLV ' + esc(signed(clv) + (r.market === 'Moneyline' ? ' pp' : ' pts')) + '</div>' : '') +
+          '</div></li>';
       }).join('') + '</ul>';
     }
 

@@ -336,6 +336,8 @@ def write_html(recs, review=()):
 </body>
 </html>
 """
+    from final_section import final_section_html
+    html = html.replace("  <footer>", "  " + final_section_html("nba") + "  <footer>", 1)
     Path("nba/board.html").write_text(html)
     print(f"Wrote nba/board.html with {len(recs)} plays")
 

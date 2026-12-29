@@ -4,6 +4,9 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### feat: show final scores and winners on boards and record
+- 2026-12-29: Added a Final section to all four generated sport boards for clean picks from the last 48 hours, showing final scores, the winning team and win/loss/push dots; the record page now also marks the winning team.
+
 ### fix: backfill letter grades for earlier clean picks
 - 2026-12-29: Filled empty letter grades for 5 clean picks (3 with results, 2 pending) from their logged edges using the existing `grade_for()` scale; flagged picks were left unchanged.
 
