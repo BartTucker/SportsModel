@@ -80,16 +80,31 @@ ALIASES = {
     "arkansas": "Arkansas", "mississippi state": "Mississippi State",
     "south carolina": "South Carolina", "kentucky": "Kentucky", "vanderbilt": "Vanderbilt",
     "texas a&m": "Texas A&M", "a&m": "Texas A&M",
+    "arkansas state": "Arkansas State", "coastal carolina": "Coastal Carolina",
+    "marshall": "Marshall", "georgia southern": "Georgia Southern",
+    "old dominion": "Old Dominion",
 }
 
 HOME = 2.5
 
 def match_team(name: str):
-    n = name.lower()
+    """Map a team name to its RATINGS key.
+
+    Uses the longest alias contained in the name, so a longer name is not
+    shadowed by a shorter alias listed earlier (e.g. "Oklahoma State" used to
+    match "oklahoma", "Arkansas" used to match "kansas").
+    """
+    n = name.lower().strip()
+    best = None
+    best_len = 0
     for a, k in ALIASES.items():
-        if a in n:
-            return k
-    return None
+        if a in n and len(a) > best_len:
+            best, best_len = k, len(a)
+    return best
+
+def _sel_matches(key, sel):
+    """True if spread selection sel refers to team key (longest alias wins)."""
+    return bool(key) and match_team(sel) == key
 
 def project(home_key, away_key):
     if not home_key or not away_key or home_key not in RATINGS or away_key not in RATINGS:
@@ -174,9 +189,9 @@ def build_recs(rows):
 
         home_spread = away_spread = None
         for (sel, line), p in mkts.get("point_spread", {}).items():
-            if home_key and home_key.lower() in sel.lower():
+            if _sel_matches(home_key, sel):
                 home_spread = p
-            elif away_key and away_key.lower() in sel.lower():
+            elif _sel_matches(away_key, sel):
                 away_spread = p
 
         if home_spread and home_spread.get("line") is not None:
