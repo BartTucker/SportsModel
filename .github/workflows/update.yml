@@ -1,0 +1,35 @@
+name: Update Boards
+
+on:
+  schedule:
+    - cron: '0 12,16,20 * * *'
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Update College Basketball board
+        env:
+          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
+        run: python update_cbb.py
+
+      - name: Update NFL board
+        env:
+          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
+        run: python update_nfl.py
+
+      - name: Commit updated boards
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add cbb/board.html nfl/board.html
+          git diff --staged --quiet || git commit -m "Auto-update boards"
+          git push
