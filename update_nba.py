@@ -11,6 +11,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html
+from picks_log import grade_for
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
@@ -247,6 +248,8 @@ def write_html(recs, review=()):
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
     .why { font-size:0.78rem; color:var(--muted); margin-top:6px; overflow-wrap:anywhere; }
+    .grade { display:inline-block; vertical-align:middle; margin-left:6px; padding:1px 7px; border:1px solid var(--border); border-radius:6px; font-size:0.8rem; font-weight:700; line-height:1.3; color:var(--text); white-space:nowrap; }
+    .review .grade { color:var(--amber); }
     .review { border:1px dashed var(--amber); }
     .review .pick { color:var(--amber); }
     .review-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
@@ -259,6 +262,7 @@ def write_html(recs, review=()):
   <header>
     <h1>NBA – Numbers You Can Bet</h1>
     <div class="meta">Updated """ + updated + """ · Tap anywhere on the card to open the book</div>
+    <div class="meta">Grade = size of model edge vs. our cutoff, not a guarantee.</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
 """
@@ -277,7 +281,7 @@ def write_html(recs, review=()):
                 sep = "&" if "?" in link else "?"
                 link = link + sep + "state=pa"
             html += f'''<a class="play" href="{link}" target="_blank" rel="noopener">
-  <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>
+  <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">{grade_for(r["market"], "nba", r["edge"])}</span></div>
   <div class="game">{r["game"]}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
   {why_html(r)}
@@ -286,7 +290,7 @@ def write_html(recs, review=()):
         html += '<div class="review-title">Held for review · edge over 15 pts (total) or 10 pts (spread) · not logged</div>'
         for r in review:
             html += f'<div class="play review">'
-            html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>'
+            html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">review</span></div>'
             html += f'<div class="game">{r["game"]}</div>'
             html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>'
             html += why_html(r)
