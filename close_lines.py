@@ -193,10 +193,10 @@ def update_closing(league, rows, now=None):
         if price is None:
             candidates = [
                 {k: r.get(k) for k in ("sportsbook", "selection", "selection_type", "line", "is_main_line", "is_live")}
-                for r in game_rows if r.get("market_type") == MARKET_TYPES.get(p.get("market"))
+                for r in game_rows if r.get("market_type") == MARKET_TYPES.get(p.get("market")) and r.get("is_main_line")
             ]
             print(f"No snapshot {league} | {p.get('game')} | {p.get('pick')} | "
-                  f"book={p.get('book')} | candidates={candidates}")
+                  f"book={p.get('book')} | main-line candidates={candidates}")
             continue
         p["snap_line"] = _fmt(price["line"])
         p["snap_odds"] = "" if price.get("odds_american") is None else str(price["odds_american"])
