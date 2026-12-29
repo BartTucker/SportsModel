@@ -99,6 +99,8 @@ def build_recs(rows):
             continue
         name = f"{away} @ {home}"
         mt = r.get("market_type")
+        if mt not in ("point_spread", "total_points"):
+            continue
         sel = r.get("selection")
         line = r.get("line")
         odds = r.get("odds_american")
