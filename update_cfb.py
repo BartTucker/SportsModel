@@ -10,6 +10,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+from pick_reasoning import explain_pick, why_html
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
@@ -259,6 +260,11 @@ def build_recs(rows):
                     "event_start_time": under.get("event_start_time", ""),
                 })
 
+    for r in recs:
+        away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
+        home_key, away_key = match_team(home_full), match_team(away_full)
+        r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME, "home field")
+
     recs.sort(key=lambda x: -x["edge"])
     return recs
 
@@ -285,6 +291,7 @@ def write_html(recs, review=()):
     .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
+    .why { font-size:0.78rem; color:var(--muted); margin-top:6px; overflow-wrap:anywhere; }
     .review { border:1px dashed var(--amber); }
     .review .pick { color:var(--amber); }
     .review-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
@@ -318,6 +325,7 @@ def write_html(recs, review=()):
   <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>
   <div class="game">{r["game"]}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
+  {why_html(r)}
 </a>'''
     if review:
         html += '<div class="review-title">Held for review · edge over 15 pts (total) or 10 pts (spread) · not logged</div>'
@@ -326,6 +334,7 @@ def write_html(recs, review=()):
             html += f'<div class="pick">REVIEW · {r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>'
             html += f'<div class="game">{r["game"]}</div>'
             html += f'<div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>'
+            html += why_html(r)
             html += '</div>'
     html += """
   <footer>
