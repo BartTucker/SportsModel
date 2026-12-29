@@ -75,8 +75,8 @@ def save_picks(league, model_version, recs):
     existing = set()
     used_ids = {row.get("pick_id", "") for row in rows}
     for row in rows:
-        if "old_formula" in (row.get("flag") or ""):
-            continue  # allow the corrected model to log this play again
+        if (row.get("flag") or "").strip():
+            continue  # flagged rows are excluded; allow the corrected model to log this play again
         existing |= _keys(row.get("league", ""), row)
 
     new_rows = []
