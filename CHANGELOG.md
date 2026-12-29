@@ -4,6 +4,12 @@ All notable changes to the CBB, NFL and NBA projection models and pick log.
 
 ## 2026-12-29
 
+### fix: loop scheduled board updates every 10 minutes
+- **What changed:** Update Boards now starts at minutes 7 and 37 of each hour. Each scheduled run performs five full updates in one job, starting ten minutes apart, and commits and pushes after every update. The job times out after 58 minutes and remains serialized by the existing concurrency group. Manual runs default to one update and accept a `loops` input from 1 to 5.
+- **Failures:** A failed script is logged, its partial output is restored, and the remaining scripts and later iterations continue. The job fails at the end only if no iteration succeeded.
+- **Why:** GitHub's scheduled triggers were starting only about every 40–45 minutes, delaying the boards, closing-line snapshots and live record. Existing API pagination and rate-limit pauses are unchanged; the repository is public, so standard GitHub Actions runners are free.
+- **Not changed:** Model ratings, pick selection and confidence grades.
+
 ### feat: auto-grade finished picks and show a live record
 - **What changed:** Added `grade_results.py` to the 10-minute Update Boards workflow, after the board updates and closing-line capture. It fills final scores and win/loss/push results for spreads, totals and moneylines from ESPN's free public scoreboards, including flagged picks for history. Scoreboards are cached per run, and games that cannot be matched confidently are skipped and logged.
 - **Record page:** Added a Live record section at the top of `record.html`, counting only clean picks. It shows overall and breakdown results by sport, market and grade, units at the logged odds, separate point and moneyline CLV, pending picks and the last update in Eastern time. Pick lists show result badges and CLV. The page parses quoted CSV fields, and new saved notes replace commas with semicolons.

@@ -2,9 +2,22 @@ name: Update Boards
 
 on:
   schedule:
-    # Every 10 minutes so new lines and edges appear quickly
-    - cron: '*/10 * * * *'
+    # Two offset hourly triggers; a delayed or missed trigger has a backup.
+    - cron: '7 * * * *'
+    - cron: '37 * * * *'
   workflow_dispatch:
+    inputs:
+      loops:
+        description: "Number of update iterations (10 minutes apart, 1 to 5)"
+        required: false
+        default: "1"
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
 
 concurrency:
   group: update-boards
@@ -16,6 +29,7 @@ permissions:
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 58
     steps:
       - uses: actions/checkout@v4
 
@@ -24,58 +38,182 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Update College Basketball board
+      - name: Update boards, closing lines and results
         env:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
-        run: python update_cbb.py
-
-      - name: Pause to respect rate limit
-        run: sleep 12
-
-      - name: Update College Football board
-        env:
-          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
-        run: python update_cfb.py
-
-      - name: Pause to respect rate limit
-        run: sleep 12
-
-      - name: Update NFL board
-        env:
-          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
-        run: python update_nfl.py
-
-      - name: Pause to respect rate limit
-        run: sleep 12
-
-      - name: Update NBA board
-        env:
-          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
-        run: python update_nba.py
-
-      - name: Grade finished picks from ESPN
-        run: python grade_results.py
-
-      - name: Commit updated boards and picks
+          LOOPS: ${{ github.event_name == 'schedule' && '5' || inputs.loops || '1' }}
+          PYTHONUNBUFFERED: "1"
+        shell: bash
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add cbb/board.html cfb/board.html nfl/board.html nba/board.html picks/picks.csv picks/grading_status.json
-          git diff --staged --quiet || git commit -m "Auto-update boards and log picks"
-          for attempt in 1 2 3; do
-            if git pull --rebase --autostash origin "$GITHUB_REF_NAME"; then
-              if git push origin "HEAD:$GITHUB_REF_NAME"; then
-                exit 0
+          set +e
+          case "$LOOPS" in
+            1|2|3|4|5) ;;
+            *) echo "::error::Invalid loops value; expected 1 to 5"; exit 1 ;;
+          esac
+
+          job_start=$(date +%s)
+          deadline=$((job_start + 55 * 60))
+          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html picks/picks.csv picks/grading_status.json)
+          backup=$(mktemp -d)
+          trap 'rm -rf "$backup"' EXIT
+          failed_iterations=0
+          completed_iterations=0
+          iteration_failed=0
+
+          abort_rebase() {
+            if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+              git rebase --abort
+            fi
+          }
+
+          sync_repo() {
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            for attempt in 1 2 3; do
+              if timeout 60 git pull --rebase --autostash origin "$GITHUB_REF_NAME"; then
+                return 0
               fi
+              abort_rebase
+              if [ "$attempt" -lt 3 ]; then
+                echo "Pull failed (attempt $attempt of 3); retrying in 5 seconds..."
+                sleep 5
+              fi
+            done
+            return 1
+          }
+
+          run_script() {
+            local script="$1"
+            local i=0
+            local f
+            local remaining=$((deadline - $(date +%s)))
+            if [ "$remaining" -le 0 ]; then
+              echo "::warning::Time budget exhausted; skipping $script"
+              iteration_failed=1
+              return 1
+            fi
+            [ "$remaining" -gt 480 ] && remaining=480
+            for f in "${outputs[@]}"; do
+              if [ -f "$f" ]; then
+                cp "$f" "$backup/$i" || { iteration_failed=1; return 1; }
+              else
+                rm -f "$backup/$i"
+              fi
+              i=$((i + 1))
+            done
+            if [[ "$script" == "grade_results.py" ]]; then
+              timeout --kill-after=10s "$remaining" env -u SHARPAPI_KEY python "$script"
             else
-              if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
-                git rebase --abort
+              timeout --kill-after=10s "$remaining" python "$script"
+            fi
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::$script failed (exit $rc); restoring its output files and continuing"
+              i=0
+              for f in "${outputs[@]}"; do
+                if [ -f "$backup/$i" ]; then
+                  cp "$backup/$i" "$f"
+                else
+                  rm -f "$f"
+                fi
+                i=$((i + 1))
+              done
+              iteration_failed=1
+              return 1
+            fi
+            return 0
+          }
+
+          commit_and_push() {
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            if ! git add "${outputs[@]}"; then
+              echo "::warning::Could not stage updated boards and picks"
+              return 1
+            fi
+            if ! git diff --cached --quiet; then
+              if ! git commit -m "Auto-update boards and log picks"; then
+                echo "::warning::Could not commit updated boards and picks"
+                return 1
               fi
             fi
-            if [ "$attempt" -lt 3 ]; then
-              echo "Pull or push failed (attempt $attempt of 3); retrying in 5 seconds..."
-              sleep 5
+            for attempt in 1 2 3; do
+              if timeout 60 git pull --rebase --autostash origin "$GITHUB_REF_NAME"; then
+                if timeout 60 git push origin "HEAD:$GITHUB_REF_NAME"; then
+                  echo "Pushed iteration $iteration: $(git rev-parse HEAD)"
+                  return 0
+                fi
+              else
+                abort_rebase
+              fi
+              if [ "$attempt" -lt 3 ]; then
+                echo "Pull or push failed (attempt $attempt of 3); retrying in 5 seconds..."
+                sleep 5
+              fi
+            done
+            echo "Failed to rebase and push after 3 attempts"
+            return 1
+          }
+
+          run_iteration() {
+            iteration_failed=0
+            if ! sync_repo; then
+              echo "::warning::Could not sync repository; iteration $iteration failed"
+              return 1
+            fi
+            # Each board script also captures closing-line snapshots.
+            local boards=(update_cbb.py update_cfb.py update_nfl.py update_nba.py)
+            local n=0
+            for script in "${boards[@]}"; do
+              if [ "$n" -gt 0 ]; then
+                sleep 12
+              fi
+              echo "--- $script ---"
+              run_script "$script" || true
+              n=$((n + 1))
+            done
+            echo "--- grade_results.py ---"
+            run_script grade_results.py || true
+            commit_and_push || iteration_failed=1
+            return "$iteration_failed"
+          }
+
+          prev_start=0
+          for ((iteration=1; iteration<=LOOPS; iteration++)); do
+            start=$(date +%s)
+            # Keep the normal cadence unless a previous iteration overran it.
+            if [ "$prev_start" -gt 0 ] && [ $((prev_start + 600)) -gt "$start" ]; then
+              sleep $((prev_start + 600 - start))
+              start=$(date +%s)
+            fi
+            if [ $((start + 120)) -gt "$deadline" ]; then
+              echo "::warning::Stopping before iteration $iteration to avoid the job timeout"
+              break
+            fi
+            echo "=== Iteration $iteration of $LOOPS started at $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+            if run_iteration; then
+              echo "=== Iteration $iteration of $LOOPS succeeded at $(date -u +%Y-%m-%dT%H:%M:%SZ) ==="
+            else
+              failed_iterations=$((failed_iterations + 1))
+              echo "::warning::Iteration $iteration of $LOOPS failed; continuing according to schedule"
+            fi
+            completed_iterations=$((completed_iterations + 1))
+            prev_start=$start
+
+            # Scheduled jobs also finish their last 10-minute slot, so a queued
+            # run does not immediately repeat the same update.
+            if [ "$iteration" -lt "$LOOPS" ] || [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+              wait_seconds=$((start + 600 - $(date +%s)))
+              if [ "$wait_seconds" -gt 0 ]; then
+                echo "Waiting $wait_seconds seconds until the end of this 10-minute slot"
+                sleep "$wait_seconds"
+              fi
             fi
           done
-          echo "Failed to rebase and push after 3 attempts"
-          exit 1
+
+          echo "Finished $completed_iterations of $LOOPS iterations; $failed_iterations failed"
+          if [ "$completed_iterations" -eq 0 ] || [ "$failed_iterations" -eq "$completed_iterations" ]; then
+            echo "::error::No update iteration succeeded"
+            exit 1
+          fi
+          exit 0
