@@ -203,9 +203,9 @@ def write_html(recs):
     header { margin-bottom:16px; }
     h1 { font-size:1.25rem; font-weight:600; }
     .meta { color:var(--muted); font-size:0.78rem; margin-top:3px; }
-    .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; }
-    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; text-decoration:none; display:block; }
-    .pick:hover { text-decoration:underline; }
+    .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; display:block; text-decoration:none; color:inherit; }
+    .play:active { opacity:0.85; }
+    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }
     .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
     .details { font-size:0.85rem; }
     .empty { text-align:center; color:var(--muted); padding:30px 10px; }
@@ -216,7 +216,7 @@ def write_html(recs):
 <body>
   <header>
     <h1>NFL – Numbers You Can Bet</h1>
-    <div class="meta">Updated """ + updated + """ · Tap the green text to open the book</div>
+    <div class="meta">Updated """ + updated + """ · Tap anywhere on the card to open the book</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
 """
@@ -234,14 +234,14 @@ def write_html(recs):
             elif "state=" not in link:
                 sep = "&" if "?" in link else "?"
                 link = link + sep + "state=pa"
-            html += f'''<div class="play">
-  <a class="pick" href="{link}" target="_blank" rel="noopener">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</a>
+            html += f'''<a class="play" href="{link}" target="_blank" rel="noopener">
+  <div class="pick">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]}</div>
   <div class="game">{r["game"]}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} pts · {r["note"]}</div>
-</div>'''
+</a>'''
     html += """
   <footer>
-    Green text is a link. Tap it to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
+    Tap anywhere on a card to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
     Ratings are early/rough and will improve.
   </footer>
 </body>
