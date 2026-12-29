@@ -65,7 +65,7 @@ def project(home_key, away_key):
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
 
 def fetch_odds():
-    base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=moneyline,point_spread,total_points&is_live=false&is_main_line=true&limit=100"
+    base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=moneyline,point_spread,total_points&is_live=false&limit=100"
     all_rows = []
     offset = 0
     for _ in range(6):
