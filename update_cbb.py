@@ -7,6 +7,7 @@ import json
 import math
 import urllib.request
 import time
+import re
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +37,7 @@ RATINGS = {
 ALIASES = {
     "belmont": "Belmont", "northern iowa": "Northern Iowa", "utah": "Utah",
     "air force": "Air Force", "bradley": "Bradley", "valparaiso": "Valparaiso",
-    "boise": "Boise State", "lamar": "Lamar", "cincinnati": "Cincinnati",
+    "boise": "Boise State", "boise state": "Boise State", "lamar": "Lamar", "cincinnati": "Cincinnati",
     "baylor": "Baylor", "alabama": "Alabama", "auburn": "Auburn",
     "arkansas": "Arkansas", "clemson": "Clemson", "virginia": "Virginia",
     "washington": "Washington", "cornell": "Cornell", "harvard": "Harvard",
@@ -48,12 +49,35 @@ ALIASES = {
 
 HOME_COURT = 3.2
 
+MASCOTS = {
+    "Illinois": "fighting illini", "Houston": "cougars", "Kansas": "jayhawks",
+    "Duke": "blue devils", "Arizona": "wildcats", "Virginia": "cavaliers",
+    "Vanderbilt": "commodores", "Indiana": "hoosiers", "Florida": "gators",
+    "UCLA": "bruins", "Texas": "longhorns", "Belmont": "bruins",
+    "Northern Iowa": "panthers", "Utah": "utes", "Air Force": "falcons",
+    "Bradley": "braves", "Valparaiso": "beacons", "Boise State": "broncos",
+    "Lamar": "cardinals", "Cincinnati": "bearcats", "Baylor": "bears",
+    "Alabama": "crimson tide", "Auburn": "tigers", "Arkansas": "razorbacks",
+    "Clemson": "tigers", "Washington": "huskies", "Cornell": "big red",
+    "Harvard": "crimson", "Bryant": "bulldogs",
+}
+
 def match_team(name: str):
-    n = name.lower()
-    for a, k in ALIASES.items():
-        if a in n:
-            return k
+    """Match the whole school name at the start, optionally followed only by its mascot."""
+    n = " ".join((name or "").lower().split())
+    for a in sorted(ALIASES, key=len, reverse=True):
+        if n == a or n.startswith(a + " "):
+            k = ALIASES[a]
+            rest = n[len(a):].strip()
+            return k if not rest or rest == MASCOTS[k] else None
     return None
+
+def _sel_matches(key, sel):
+    """True if spread selection sel refers to team key."""
+    if not key or not sel:
+        return False
+    sel = re.sub(r"\s+[+-]?\d+(?:\.\d+)?$", "", sel.strip())
+    return match_team(sel) == key
 
 def project(home_key, away_key):
     if not home_key or not away_key or home_key not in RATINGS or away_key not in RATINGS:
@@ -143,9 +167,9 @@ def build_recs(rows):
 
         home_spread = away_spread = None
         for (sel, line), p in mkts.get("point_spread", {}).items():
-            if home_key and home_key.lower() in sel.lower():
+            if _sel_matches(home_key, sel):
                 home_spread = p
-            elif away_key and away_key.lower() in sel.lower():
+            elif _sel_matches(away_key, sel):
                 away_spread = p
 
         if home_spread and home_spread.get("line") is not None:
