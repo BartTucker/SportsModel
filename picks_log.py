@@ -10,7 +10,7 @@ HEADERS = [
     "event_id", "event_start_time", "close_line", "close_odds", "close_captured_at",
     "home_score", "away_score", "result", "clv", "flag",
     "snap_line", "snap_odds", "snap_captured_at",
-    "snap_book", "close_book",
+    "snap_book", "close_book", "grade",
 ]
 
 _LINE_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*$")
@@ -119,9 +119,16 @@ def save_picks(league, model_version, recs):
             "odds_id": r.get("id", ""),
             "event_id": r.get("event_id", "") or "",
             "event_start_time": r.get("event_start_time", "") or "",
+            "grade": grade_for(r["market"], league, r.get("edge")),
         })
 
     if not new_rows:
+        # Add newly introduced columns even when this run logs no new picks.
+        if PICKS_FILE.exists():
+            with PICKS_FILE.open(newline="") as f:
+                header = next(csv.reader(f), [])
+            if header and header != HEADERS and header == HEADERS[:len(header)]:
+                write_rows(rows)
         print(f"No new {league} picks to log")
         return
 
@@ -150,3 +157,46 @@ def split_review(recs):
         print(f"REVIEW: {r['game']} | {r['market']} | {r['pick']} | edge {r['edge']} "
               f"exceeds {REVIEW_LIMITS[r['market']]:g} pts; not logged")
     return green, review
+
+
+# Confidence grades: edge relative to the league/market logging cutoff.
+# Recalibrate these cutoffs and buckets here for every board and the pick log.
+GRADE_CUTOFFS = {
+    "cbb": {"Spread": 2.0, "Total": 3.0},
+    "nba": {"Spread": 2.0, "Total": 3.0},
+    "nfl": {"Spread": 1.5, "Total": 2.5},
+    "cfb": {"Spread": 2.0, "Total": 3.0},
+}
+# (minimum ratio inclusive, grade), lowest to highest.
+GRADE_BUCKETS = (
+    (1.00, "C-"),
+    (1.35, "C"),
+    (1.70, "C+"),
+    (2.05, "B-"),
+    (2.40, "B"),
+    (2.75, "B+"),
+    (3.10, "A-"),
+    (3.45, "A"),
+    (3.80, "A+"),
+)
+
+
+def grade_for(market, league, edge):
+    """Return the letter grade, 'review' above the guardrail, or '' below cutoff."""
+    cutoff = GRADE_CUTOFFS.get(league, {}).get(market)
+    try:
+        value = float(edge)
+    except (TypeError, ValueError):
+        return ""
+    if not cutoff or not (float("-inf") < value < float("inf")):
+        return ""
+    if needs_review({"market": market, "edge": value}):
+        return "review"
+    ratio = value / cutoff
+    grade = ""
+    for minimum, letter in GRADE_BUCKETS:
+        if ratio + 1e-9 >= minimum:
+            grade = letter
+        else:
+            break
+    return grade
