@@ -30,10 +30,15 @@ jobs:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         run: python update_nfl.py
 
+      - name: Update NBA board
+        env:
+          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
+        run: python update_nba.py
+
       - name: Commit updated boards
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add cbb/board.html nfl/board.html
+          git add cbb/board.html nfl/board.html nba/board.html
           git diff --staged --quiet || git commit -m "Auto-update boards"
           git push
