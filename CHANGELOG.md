@@ -89,3 +89,11 @@ On the live line Clemson -3 / Oklahoma State +3: old model Oklahoma State +3 edg
 - **Why:** substring matching read Southern Illinois as Illinois, Arizona State as Arizona, and Texas A&M-Corpus Christi and East Texas A&M as Texas.
 - **NBA:** `match_team()` in `update_nba.py` correctly maps all full NBA team names and is unchanged. NBA spread-selection matching treated "Charlotte Hornets" as "Nets" because it checked substrings; it now requires whole words.
 - **Expected effect:** CBB projections and spread picks use only the intended school's ratings and lines.
+
+## 2026-12-29
+
+### fix: model record counts only clean picks
+- **What changed:** `picks/picks.csv` now marks the CFB Oklahoma State +3.0 pick (Oklahoma State @ Clemson, logged 2026-12-29T13:00:14Z) as `bad_ratings`. `record.html` excludes every row with a non-empty `flag` from the total, league counts, and recent picks, and shows how many picks were excluded. `save_picks()` in `picks_log.py` likewise ignores every flagged row for deduplication, instead of only `old_formula` rows.
+- **Old behavior:** the model record counted and listed all logged picks, including flagged ones. The Oklahoma State pick was unflagged.
+- **Why:** the Oklahoma State pick used Oklahoma's ratings because of the CFB alias bug fixed earlier today. The user asked for the record to count only clean picks.
+- **Expected effect:** the record shows only unflagged picks, and any future flag excludes a pick automatically. Flagged rows remain in the full CSV log. A corrected play can be logged once without being blocked by a flagged row, while clean picks still cannot be logged twice.
