@@ -23,13 +23,14 @@
 </head>
 <body>
   <h1>Model Record</h1>
-  <p class="sub">Every green play the boards have shown. Updated automatically.</p>
+  <p class="sub">Every clean green play the boards have shown. Updated automatically.</p>
   <p style="margin-bottom:16px;"><a href="index.html">← All boards</a></p>
 
   <div class="stat">
     <h2>Total picks logged</h2>
     <div class="num" id="total">—</div>
-    <div class="muted">Since tracking started</div>
+    <div class="muted">Clean picks only, since tracking started</div>
+    <div class="muted" id="excluded"></div>
   </div>
 
   <div class="stat">
@@ -63,7 +64,14 @@
           return obj;
         });
 
+        const clean = rows.filter(r => !(r.flag || '').trim());
+        const excluded = rows.length - clean.length;
+        rows.splice(0, rows.length, ...clean);
+
         document.getElementById('total').textContent = rows.length;
+        document.getElementById('excluded').textContent = excluded
+          ? excluded + ' earlier ' + (excluded === 1 ? 'pick' : 'picks') + ' excluded (flagged as invalid or logged before model fixes)'
+          : '';
 
         const by = {};
         rows.forEach(r => {
