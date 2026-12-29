@@ -111,8 +111,11 @@ def project(home_key, away_key):
         return None
     ho, hd = RATINGS[home_key]
     ao, ad = RATINGS[away_key]
-    home_pts = (ho + (22 - ad) + 22) / 2
-    away_pts = (ao + (22 - hd) + 22) / 2
+    # Ratings are points per game (offense scored, defense allowed), so a team's
+    # points = (team offense + opponent defense allowed) / 2. The old form used
+    # (22 - opponent defense), which made a strong defense help the opponent.
+    home_pts = (ho + ad) / 2
+    away_pts = (ao + hd) / 2
     margin = (home_pts - away_pts) + HOME
     total = home_pts + away_pts
     return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
