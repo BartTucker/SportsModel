@@ -6,6 +6,7 @@ import os
 import json
 import math
 import urllib.request
+import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,23 +69,31 @@ def fetch_odds():
     base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=moneyline,point_spread,total_points&is_live=false&limit=50&state=pa"
     all_rows = []
     offset = 0
-    for _ in range(8):
+    for _ in range(5):
         url = f"{base}&offset={offset}"
         req = urllib.request.Request(url, headers={"X-API-Key": API_KEY})
-        try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                data = json.load(resp)
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="replace")[:800]
-            print(f"HTTP {e.code} on {url}")
-            print(body)
-            raise
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    data = json.load(resp)
+                break
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", errors="replace")[:300]
+                print(f"HTTP {e.code} attempt {attempt+1}: {body}")
+                if e.code == 429 and attempt < 2:
+                    print("Rate limited, waiting 15s...")
+                    time.sleep(15)
+                    continue
+                raise
+        else:
+            raise SystemExit("Odds fetch failed after retries")
         rows = data.get("data", [])
         all_rows.extend(rows)
         pag = data.get("pagination", {})
         if not pag.get("has_more"):
             break
         offset = pag.get("next_offset", offset + 50)
+        time.sleep(6)
     print(f"Fetched {len(all_rows)} odds rows")
     return all_rows
 
