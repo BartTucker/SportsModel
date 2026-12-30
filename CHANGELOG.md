@@ -2,6 +2,11 @@
 
 ## 2026-12-30
 
+### fix: stop duplicate CBB picks from team-name variants
+- **What changed:** DraftKings and FanDuel sometimes spell the same team differently ("Loyola (MD)" / "Loyola Maryland", "Saint Bonaventure" / "St. Bonaventure", "Saint Josephs" / "Saint Joseph's"). The CBB board grouped odds by the raw "Away @ Home" text, so one game could be evaluated twice and log the same spread twice. CBB odds are now grouped by SharpAPI event_id (or by the matched teams when no event_id is present), and each spread side takes the best available line and price across books. Logged game and team names keep the chosen book's own spelling so closing-line capture still finds its rows.
+- **Dedup:** `picks_log` compares CBB spread and moneyline sides, and game names, by canonical team key from `cbb/ratings.json` aliases, so a spelling variant cannot log a play that is already logged. Other leagues are unchanged.
+- **Not changed:** `picks/picks.csv` was not edited. Two duplicate cbb-v2 spread pairs logged at 15:37 UTC on 2026-12-30 remain in the log.
+
 ### feat: rate every Division I team in the CBB model (cbb-v2)
 - **What changed:** The CBB board now rates all 365 Division I teams instead of the 29 hand-set teams, so games between any two rated D1 teams can be projected. New `build_cbb_ratings.py` writes `cbb/ratings.json` (offense, defense, pace, D1 games played, ESPN team id, and name aliases), and `update_cbb.py` loads it, falling back to the original 29 hand-set ratings only if the file is missing. The Update Boards workflow refreshes the ratings once per UTC day without the SharpAPI key, the same way tennis ratings refresh, and restores the previous file if a refresh fails.
 - **Data source:** ESPN's free public D1 team list, daily D1 scoreboards and game box scores for the 2026-27 season. Possessions are estimated as FGA - OREB + turnovers + 0.475 x FTA. Ratings are opponent-adjusted offense and defense (points per 100 possessions) and pace (possessions per game) on the same scale as the old ratings, adjusted to a neutral site with the model's 3.2-point home edge, and regressed toward the D1 average by 3 pseudo-games. Games against non-D1 opponents are dropped. Teams need at least 5 D1 games to be rated.

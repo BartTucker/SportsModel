@@ -49,13 +49,61 @@ def make_pick_id(league, r):
     return f"{league}|{key}|{r['market']}|{side}"
 
 
+_CBB_CANON = None
+
+
+def _cbb_canon(name):
+    """Canonical CBB team key for a sportsbook name, so spelling variants dedupe."""
+    global _CBB_CANON
+    if _CBB_CANON is None:
+        import json
+        try:
+            data = json.loads(Path("cbb/ratings.json").read_text(encoding="utf-8"))
+            aliases = dict(data.get("aliases", {}))
+            mascots = dict(data.get("mascots", {}))
+        except Exception:
+            aliases, mascots = {}, {}
+        _CBB_CANON = (aliases, mascots)
+    aliases, mascots = _CBB_CANON
+    n = _norm_cbb(name)
+    if not n or not aliases:
+        return n
+    if n in aliases:
+        return aliases[n]
+    for a in sorted(aliases, key=len, reverse=True):
+        if n.startswith(a + " "):
+            k = aliases[a]
+            rest = n[len(a):].strip()
+            m = mascots.get(k, "")
+            if m and (rest == m or rest.startswith(m + " ")):
+                return k
+    return n
+
+
+def _norm_cbb(name):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(name or ""))
+    t = "".join(ch for ch in t if not unicodedata.combining(ch)).lower()
+    t = t.replace("&", " and ").replace("'", "").replace("\u2019", "")
+    t = re.sub(r"[().]", " ", t).replace("-", " ")
+    return " ".join(t.split())
+
+
 def _keys(league, row):
     """Identity keys for a logged row: event_id-based and game-based, both without the line."""
-    side = side_of(row.get("market", ""), row.get("pick", ""))
+    market = row.get("market", "")
+    side = side_of(market, row.get("pick", ""))
+    game = row.get("game", "")
+    if league == "cbb":
+        if market != "Total":
+            side = _cbb_canon(side)
+        parts = game.split(" @ ")
+        if len(parts) == 2:
+            game = f"{_cbb_canon(parts[0])} @ {_cbb_canon(parts[1])}"
     keys = set()
     if row.get("event_id"):
-        keys.add((league, row["event_id"], row.get("market", ""), side))
-    keys.add((league, row.get("game", ""), row.get("market", ""), side))
+        keys.add((league, row["event_id"], market, side))
+    keys.add((league, game, market, side))
     return keys
 
 
@@ -91,9 +139,12 @@ def save_picks(league, model_version, recs):
         if needs_review(r):
             continue  # guardrail: held back for review, never logged as a green play
         side = r.get("side") or side_of(r["market"], r["pick"])
-        keys = {(league, r["game"], r["market"], side)}
-        if r.get("event_id"):
-            keys.add((league, r["event_id"], r["market"], side))
+        keys = _keys(league, {"game": r["game"], "market": r["market"], "pick": r["pick"],
+                              "event_id": r.get("event_id", ""), "side_override": side})
+        if league == "cbb" and r["market"] != "Total" and r.get("side"):
+            keys = _keys(league, {"game": r["game"], "market": r["market"],
+                                  "pick": r["side"] + (" ML" if r["market"] == "Moneyline" else ""),
+                                  "event_id": r.get("event_id", "")})
         if keys & existing:
             continue
         existing |= keys
@@ -274,7 +325,7 @@ def _ml_side(row, home_key, away_key, match_team):
     return None
 
 
-def _ml_games(rows):
+def _ml_games(rows, game_key=None):
     games = {}
     for r in rows:
         if not r.get("is_main_line") or r.get("is_live"):
@@ -283,14 +334,16 @@ def _ml_games(rows):
         home = (r.get("home_team") or "").strip()
         if not away or not home:
             continue
-        info = games.setdefault(f"{away} @ {home}", {"home": home, "away": away, "rows": [], "ml": []})
+        # game_key lets a board merge books that spell the same game differently.
+        key = game_key(r) if game_key else f"{away} @ {home}"
+        info = games.setdefault(key, {"name": f"{away} @ {home}", "home": home, "away": away, "rows": [], "ml": []})
         info["rows"].append(r)
         if r.get("market_type") == "moneyline" and implied_prob(r.get("odds_american")) is not None:
             info["ml"].append(r)
     return games
 
 
-def moneyline_recs(rows, league, match_team, project_game, min_edge=None):
+def moneyline_recs(rows, league, match_team, project_game, min_edge=None, game_key=None):
     """Moneyline plays: model win probability vs each book's no-vig probability.
 
     project_game(name, home_full, away_full, game_rows) returns
@@ -300,10 +353,11 @@ def moneyline_recs(rows, league, match_team, project_game, min_edge=None):
     same team, the larger edge is kept, then the better price.
     """
     best = {}
-    for name, info in sorted(_ml_games(rows).items()):
+    for name, info in sorted(_ml_games(rows, game_key).items()):
         if not info["ml"]:
             continue
         home_full, away_full = info["home"], info["away"]
+        name = info.get("name", name)
         pg = project_game(name, home_full, away_full, info["rows"])
         if not pg:
             continue
@@ -333,9 +387,13 @@ def moneyline_recs(rows, league, match_team, project_game, min_edge=None):
                 if edge + 1e-9 < (ML_CUTOFF if min_edge is None else min_edge):
                     continue
                 team = home_full if side == "home" else away_full
+                row_home = (row.get("home_team") or "").strip() or home_full
+                row_away = (row.get("away_team") or "").strip() or away_full
+                if game_key:
+                    team = row_home if side == "home" else row_away
                 odds = row["odds_american"]
                 rec = {
-                    "game": name, "market": "Moneyline",
+                    "game": f"{row_away} @ {row_home}" if game_key else name, "market": "Moneyline",
                     "pick": f"{team} ML",
                     "odds": odds, "book": row.get("sportsbook"),
                     "edge": round(edge, 1),

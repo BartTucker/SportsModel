@@ -210,9 +210,28 @@ def fetch_odds():
     print(f"Fetched {len(all_rows)} odds rows")
     return all_rows
 
+
+def _game_group(r, away, home):
+    """Identity of a game across books: event_id, else matched team keys, else names."""
+    eid = str(r.get("event_id") or "").strip()
+    if eid:
+        return "id:" + eid
+    a, h = match_team(away), match_team(home)
+    if a and h:
+        return f"teams:{a}|{h}|{str(r.get('event_start_time') or '')[:10]}"
+    return f"name:{away} @ {home}"
+
+
+def _price_game(p, fallback):
+    if p and p.get("away") and p.get("home"):
+        return f"{p['away']} @ {p['home']}"
+    return fallback
+
+
 def build_recs(rows):
     rows = filter_scheduled(rows, "cbb")
     events = defaultdict(lambda: defaultdict(dict))
+    group_names = {}
     for r in rows:
         if not r.get("is_main_line"):
             continue
@@ -221,6 +240,11 @@ def build_recs(rows):
         if not away or not home:
             continue
         name = f"{away} @ {home}"
+        # Books sometimes spell a team differently ("Loyola (MD)" vs "Loyola
+        # Maryland"). Group by SharpAPI event_id, or by the matched teams, so one
+        # game is evaluated once and logged once.
+        group = _game_group(r, away, home)
+        group_names.setdefault(group, name)
         mt = r.get("market_type")
         if mt not in ("point_spread", "total_points", "moneyline"):
             continue
@@ -233,14 +257,16 @@ def build_recs(rows):
         if odds is None:
             continue
         key = (sel, line)
-        current = events[name][mt].get(key)
+        current = events[group][mt].get(key)
         if current is None or odds > current["odds"]:
-            events[name][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "id": oid, "sel": sel,
-                                     "event_id": r.get("event_id") or "", "event_start_time": r.get("event_start_time") or ""}
+            events[group][mt][key] = {"line": line, "odds": odds, "book": book, "deep_link": deep, "id": oid, "sel": sel,
+                                      "event_id": r.get("event_id") or "", "event_start_time": r.get("event_start_time") or "",
+                                      "away": away, "home": home}
 
     recs = []
     n_projected = 0
-    for name, mkts in sorted(events.items()):
+    for group, mkts in sorted(events.items(), key=lambda kv: group_names[kv[0]]):
+        name = group_names[group]
         parts = name.split(" @ ")
         if len(parts) != 2:
             continue
@@ -265,38 +291,44 @@ def build_recs(rows):
               f" | market home spread {mkt_spread if mkt_spread is not None else 'n/a'}"
               f" | market total {mkt_total if mkt_total is not None else 'n/a'}")
 
+        # Best available price for each side across books: the most favorable
+        # line for that side, then the better odds.
         home_spread = away_spread = None
         for (sel, line), p in mkts.get("point_spread", {}).items():
+            if p.get("line") is None:
+                continue
             if _sel_matches(home_key, sel):
-                home_spread = p
+                if home_spread is None or (p["line"], p["odds"]) > (home_spread["line"], home_spread["odds"]):
+                    home_spread = p
             elif _sel_matches(away_key, sel):
-                away_spread = p
+                if away_spread is None or (p["line"], p["odds"]) > (away_spread["line"], away_spread["odds"]):
+                    away_spread = p
 
         if home_spread and home_spread.get("line") is not None:
             edge = proj["exp_margin"] + home_spread["line"]
             if edge >= CBB_V2_EDGE_CUTOFFS["Spread"]:
                 recs.append({
-                    "game": name, "market": "Spread",
-                    "pick": f"{home_full} {home_spread['line']:+.1f}",
+                    "game": _price_game(home_spread, name), "market": "Spread",
+                    "pick": f"{home_spread.get('home') or home_full} {home_spread['line']:+.1f}",
                     "odds": home_spread["odds"], "book": home_spread["book"],
                     "edge": round(edge, 1),
                     "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
                     "deep_link": home_spread["deep_link"],
                     "id": home_spread.get("id"),
-                    "line": home_spread["line"], "side": home_full,
+                    "line": home_spread["line"], "side": home_spread.get("home") or home_full,
                     "event_id": home_spread.get("event_id", ""),
                     "event_start_time": home_spread.get("event_start_time", ""),
                 })
             elif edge <= -CBB_V2_EDGE_CUTOFFS["Spread"] and away_spread:
                 recs.append({
-                    "game": name, "market": "Spread",
-                    "pick": f"{away_full} {away_spread['line']:+.1f}",
+                    "game": _price_game(away_spread, name), "market": "Spread",
+                    "pick": f"{away_spread.get('away') or away_full} {away_spread['line']:+.1f}",
                     "odds": away_spread["odds"], "book": away_spread["book"],
                     "edge": round(-edge, 1),
                     "note": f"Model fair ~{-proj['exp_margin']:+.1f}",
                     "deep_link": away_spread["deep_link"],
                     "id": away_spread.get("id"),
-                    "line": away_spread["line"], "side": away_full,
+                    "line": away_spread["line"], "side": away_spread.get("away") or away_full,
                     "event_id": away_spread.get("event_id", ""),
                     "event_start_time": away_spread.get("event_start_time", ""),
                 })
@@ -312,7 +344,7 @@ def build_recs(rows):
             mt = proj["exp_total"]
             if mt >= bt + CBB_V2_EDGE_CUTOFFS["Total"]:
                 recs.append({
-                    "game": name, "market": "Total",
+                    "game": _price_game(over, name), "market": "Total",
                     "pick": f"Over {bt}", "odds": over["odds"], "book": over["book"],
                     "edge": round(mt - bt, 1), "note": f"Model total {mt}",
                     "deep_link": over["deep_link"],
@@ -323,7 +355,7 @@ def build_recs(rows):
                 })
             elif mt <= bt - CBB_V2_EDGE_CUTOFFS["Total"]:
                 recs.append({
-                    "game": name, "market": "Total",
+                    "game": _price_game(under, name), "market": "Total",
                     "pick": f"Under {bt}", "odds": under["odds"], "book": under["book"],
                     "edge": round(bt - mt, 1), "note": f"Model total {mt}",
                     "deep_link": under["deep_link"],
@@ -341,7 +373,8 @@ def build_recs(rows):
         edge = home_edge_for({"game": {0: {"event_start_time": start}}}, home_full, away_full, "cbb", match_team)
         return home_key, away_key, project(home_key, away_key, home_edge=edge)
 
-    recs.extend(moneyline_recs(rows, "cbb", match_team, _ml_project, min_edge=CBB_V2_EDGE_CUTOFFS["Moneyline"]))
+    recs.extend(moneyline_recs(rows, "cbb", match_team, _ml_project, min_edge=CBB_V2_EDGE_CUTOFFS["Moneyline"],
+                               game_key=lambda r: _game_group(r, r.get("away_team") or "", r.get("home_team") or "")))
 
     for r in recs:
         away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
