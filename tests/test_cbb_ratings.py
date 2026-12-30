@@ -26,8 +26,8 @@ class CbbRatingsFileTests(unittest.TestCase):
             self.assertIn(name, teams)
         for r in teams.values():
             self.assertGreaterEqual(r["games"], self.data["min_games"])
-            self.assertTrue(80 < r["off"] < 150)
-            self.assertTrue(75 < r["def"] < 140)
+            self.assertTrue(60 < r["off"] < 175)
+            self.assertTrue(55 < r["def"] < 160)
             self.assertTrue(55 < r["pace"] < 85)
         ranked = sorted(teams, key=lambda k: -(teams[k]["off"] - teams[k]["def"]))
         for name in ("Duke", "Houston", "Kansas"):
@@ -136,6 +136,18 @@ class CbbRatingMathTests(unittest.TestCase):
         self.assertGreater(net["C"], net["D"])
         self.assertAlmostEqual(sum(off.values()) / 4, lg_eff, places=6)
         self.assertEqual(gp["A"], 9)
+
+    def test_ratings_are_on_the_formula_scale(self):
+        # Ratings are stored as league + 2 * (additive rating - league) so the
+        # unchanged (off + opp def) / 2 formula matches additive efficiency.
+        data = json.loads((ROOT / "cbb" / "ratings.json").read_text())
+        self.assertEqual(data.get("formula_scale"), 2.0)
+
+    def test_spread_slope_not_compressed(self):
+        slope = json.loads((ROOT / "cbb" / "ratings.json").read_text()).get("spread_slope")
+        self.assertIsNotNone(slope, "ratings.json has no spread_slope calibration")
+        self.assertGreaterEqual(slope, 0.8, f"spread slope {slope} is compressed")
+        self.assertLessEqual(slope, 1.25, f"spread slope {slope} is over-expanded")
 
 
 if __name__ == "__main__":

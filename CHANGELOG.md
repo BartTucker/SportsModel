@@ -2,6 +2,16 @@
 
 ## 2026-12-30
 
+### pause: stop logging new cbb-v2 picks while ratings are recalibrated
+- **What changed:** `update_cbb.py` has a switch, `CBB_PICKS_PAUSED`. While it is True, the CBB board still shows projections and plays, plus the note "CBB picks paused while ratings are recalibrated", but `save_picks` is not called, so no new CBB picks are logged. It was turned on in commit 7a301ca and turned off again after the calibration below passed.
+
+### fix: cbb-v2 ratings were compressed because of a scale mismatch with the projection formula
+- **Cause:** The opponent adjustment estimates additive efficiencies, where a matchup's expected points per 100 possessions is team offense + opponent defense - league average. The projection formula, which is unchanged, averages them: pace x (off + opp def) / 2 / 100. Averaging halves every efficiency difference from the league average, so projected margins were about half of what the ratings implied. This was not caused by regression (3 pseudo-games), the schedule adjustment (converged by 20 iterations), dropped non-D1 games, or possession estimates (league average 69.6 possessions).
+- **Fix:** `build_cbb_ratings.py` stores offense and defense as league average + 2 x (additive rating - league average), which is the scale the averaging formula expects. This is a unit conversion for that formula, not a multiplier on the spread. Pace, the formula, the 3.2 home edge, cutoffs, and review limits are unchanged.
+- **Measured:** Across 43 of today's games with an ESPN/DraftKings spread, the slope of market home margin on model home margin went from 2.098 to 1.049. Season-to-date margin MAE on 2,299 completed D1 games went from 10.92 to 8.57, and margin bias from -4.33 to -1.21. Totals slope went from 1.622 to 0.915.
+- **Examples after:** Toledo @ Michigan, model Michigan -14.7 vs market -25.5 (before: -9.0). Duke @ Georgia Tech, model Duke -17.3 vs market -20.5 (before: -7.0). Michigan's rating reflects its results, including losses to Creighton by 26 and Miami by 27.
+- **Check:** The daily ratings build regresses the day's ESPN market spreads on the model spreads and keeps the previous ratings if the slope is below 0.8 (with at least 15 games). Tests fail if `cbb/ratings.json` has no `spread_slope`, or if it is below 0.8 or above 1.25.
+
 ### fix: CBB board crashed writing pick explanations (KeyError: None)
 - **Cause:** After the team-name grouping change, a logged pick keeps the chosen book's own spelling of the game. When that spelling is one the ratings aliases do not recognize (the game itself was matched through the other book's spelling or the event id), the explanation step looked up `ratings[None]` and `update_cbb.py` exited with `KeyError: None`. The workflow restored the previous CBB files, so `cbb/board.html` stayed at its 15:37 UTC version through the later updates. Run logs show this KeyError, not a string-line TypeError.
 - **Fix:** Each CBB spread, total, and moneyline recommendation now carries the team keys resolved when the game was projected, and the explanation step uses those keys. If a team still cannot be resolved, the explanation is skipped and logged instead of failing the board. The temporary keys are removed before picks are saved.

@@ -38,6 +38,8 @@ MIN_GAMES = 5
 REGRESS_GAMES = 3.0
 HOME_EDGE = 3.2
 ITERATIONS = 60
+FORMULA_SCALE = 2.0  # see compute_ratings: matches the (off + opp def) / 2 formula
+MIN_SLOPE = 0.8
 
 
 def fetch_json(url, attempts=4):
@@ -253,8 +255,62 @@ def compute_ratings(rows, d1_ids):
         off = {t: no[t] - mo + lg_eff for t in d1_ids}
         de = {t: nd[t] - md + lg_eff for t in d1_ids}
         pace = {t: npc[t] - mp + lg_pace for t in d1_ids}
+    # Scale conversion, not a fudge factor. The opponent adjustment above estimates
+    # additive efficiencies: a matchup's expected points per 100 is
+    # team offense + opponent defense - league average. The unchanged projection
+    # formula averages them instead, pace * (off + opp def) / 2 / 100, which halves
+    # every efficiency difference from the league average. Store each rating as
+    # league + 2 * (additive rating - league) so the averaging formula returns the
+    # additive expectation. Pace is not rescaled.
+    off = {t: lg_eff + FORMULA_SCALE * (off[t] - lg_eff) for t in d1_ids}
+    de = {t: lg_eff + FORMULA_SCALE * (de[t] - lg_eff) for t in d1_ids}
     gp = {t: len(obs.get(t, [])) for t in d1_ids}
     return off, de, pace, gp, lg_eff, lg_pace
+
+
+def projected_home_margin(h, a, neutral, off, de, pace, keys_unused=None):
+    """Home margin from the unchanged CBB formula, home edge 3.2 unless neutral."""
+    poss = (pace[h] + pace[a]) / 2
+    hp = poss * ((off[h] + de[a]) / 2) / 100
+    ap = poss * ((off[a] + de[h]) / 2) / 100
+    return hp - ap + (0.0 if neutral else HOME_EDGE)
+
+
+def spread_slope(pairs):
+    """Slope of market home margin regressed on model home margin."""
+    n = len(pairs)
+    if n < 3:
+        return None
+    mx = sum(m for m, _ in pairs) / n
+    my = sum(k for _, k in pairs) / n
+    sxx = sum((m - mx) ** 2 for m, _ in pairs)
+    if sxx == 0:
+        return None
+    return sum((m - mx) * (k - my) for m, k in pairs) / sxx
+
+
+def market_pairs(day, off, de, pace, gp, d1_ids):
+    """(model home margin, market home margin) for a day's ESPN games with a spread."""
+    data = fetch_json(f"{SITE}/scoreboard?dates={day}&groups=50&limit=500")
+    pairs = []
+    for e in data.get("events") or []:
+        comp = (e.get("competitions") or [{}])[0]
+        odds = comp.get("odds") or []
+        if not odds or odds[0].get("spread") is None:
+            continue
+        sides = {c.get("homeAway"): c for c in comp.get("competitors") or []}
+        if "home" not in sides or "away" not in sides:
+            continue
+        h = str(sides["home"]["team"]["id"])
+        a = str(sides["away"]["team"]["id"])
+        if h not in d1_ids or a not in d1_ids or gp.get(h, 0) < MIN_GAMES or gp.get(a, 0) < MIN_GAMES:
+            continue
+        try:
+            market_home = -float(odds[0]["spread"])
+        except (TypeError, ValueError):
+            continue
+        pairs.append((projected_home_margin(h, a, bool(comp.get("neutralSite")), off, de, pace), market_home))
+    return pairs
 
 
 def main():
@@ -268,6 +324,19 @@ def main():
     if len(rows) < 200:
         raise SystemExit(f"Only {len(rows)} usable D1 games; keeping previous ratings")
     off, de, pace, gp, lg_eff, lg_pace = compute_ratings(rows, set(teams))
+    # Calibration sanity check: market spreads should move about 1 point per model
+    # point. If the slope drops below MIN_SLOPE, keep the previous ratings.
+    slope = None
+    pairs = []
+    try:
+        pairs = market_pairs(now.strftime("%Y%m%d"), off, de, pace, gp, set(teams))
+        slope = spread_slope(pairs)
+        if slope is not None:
+            print(f"Calibration: market spread vs model spread slope {slope:.3f} over {len(pairs)} games")
+    except Exception as e:
+        print(f"Calibration check skipped: {e}")
+    if slope is not None and len(pairs) >= 15 and slope < MIN_SLOPE:
+        raise SystemExit(f"Spread slope {slope:.3f} is below {MIN_SLOPE}; keeping previous ratings")
     aliases, keys = build_aliases(teams)
     mascots = {keys[t]: norm_name(teams[t].get("name")) for t in teams}
     out_teams = {}
@@ -288,6 +357,8 @@ def main():
         "games_skipped": skipped,
         "min_games": MIN_GAMES,
         "regress_games": REGRESS_GAMES,
+        "formula_scale": FORMULA_SCALE,
+        "spread_slope": None if slope is None else round(slope, 3),
         "league_eff": round(lg_eff, 2),
         "league_pace": round(lg_pace, 2),
         "teams": dict(sorted(out_teams.items())),

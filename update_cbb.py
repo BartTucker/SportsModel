@@ -73,7 +73,7 @@ MODEL_VERSION = "cbb-v2"
 # Pause switch: while True, the CBB board still shows projections and plays, with a
 # note that picks are paused, but no new CBB picks are logged to picks/picks.csv.
 # Set back to False only after the ratings calibration check passes.
-CBB_PICKS_PAUSED = True
+CBB_PICKS_PAUSED = False
 CBB_PAUSED_NOTE = "CBB picks paused while ratings are recalibrated"
 
 

@@ -31,7 +31,8 @@ def variant_rows():
                  row(e, book, "VCU", h, "point_spread", "VCU -6.5", -6.5, -107, "away", s)]
     e2 = "evt-loyola"
     s2 = "2026-12-30T19:00Z"
-    for book, h, hs in (("fanduel", "Loyola (MD)", 10.5), ("draftkings", "Loyola Maryland", 9.5)):
+    # Lines are far enough from the recalibrated model (Boston by ~11.6) to clear the spread cutoff.
+    for book, h, hs in (("fanduel", "Loyola (MD)", 16.5), ("draftkings", "Loyola Maryland", 15.5)):
         rows += [row(e2, book, "Boston University", h, "point_spread", f"{h} +{hs}", hs, -110, "home", s2),
                  row(e2, book, "Boston University", h, "point_spread", f"Boston University -{hs}", -hs, -110, "away", s2),
                  row(e2, book, "Boston University", h, "total_points", "Over 139.5", 139.5, -110, "over", s2),
@@ -68,8 +69,8 @@ class CbbVariantDedupTests(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)), keys)
         loyola = [r for r in recs if r["event_id"] == "evt-loyola" and r["market"] == "Spread"]
         self.assertEqual(len(loyola), 1)
-        # Best home line across the two spellings is +10.5.
-        self.assertEqual(loyola[0]["line"], 10.5)
+        # Best home line across the two spellings is +16.5.
+        self.assertEqual(loyola[0]["line"], 16.5)
         self.assertEqual(loyola[0]["game"], "Boston University @ Loyola (MD)")
 
     def test_logged_variant_blocks_other_spelling(self):
@@ -115,7 +116,7 @@ class CbbVariantDedupTests(unittest.TestCase):
         self.assertEqual(len(keys), len(set(keys)), keys)
         loyola = [r for r in recs if r["event_id"] == "evt-loyola" and r["market"] == "Spread"]
         self.assertEqual(len(loyola), 1)
-        self.assertEqual(float(loyola[0]["line"]), 10.5)
+        self.assertEqual(float(loyola[0]["line"]), 16.5)
 
 
 if __name__ == "__main__":
