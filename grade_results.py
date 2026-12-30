@@ -12,11 +12,12 @@ import os
 import re
 import tempfile
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from picks_log import HEADERS, PICKS_FILE, parse_line, side_of
+from tennis_names import PlayerMatcher, is_doubles_name, norm_player
 
 ET = ZoneInfo("America/New_York")
 BASE_DIR = Path(__file__).resolve().parent
@@ -26,7 +27,13 @@ ESPN = {
     "nfl": ("football/nfl", None, 1000),
     "nba": ("basketball/nba", None, 1000),
     "cbb": ("basketball/mens-college-basketball", "50", 500),
+    "tennis_atp": ("tennis/atp", None, 500),
+    "tennis_wta": ("tennis/wta", None, 500),
 }
+TENNIS_VOID_RE = re.compile(
+    r"\b(?:retired|ret\.?|walkover|w/o|default|forfeit|withdrew|canceled|cancelled|abandoned)\b",
+    re.I,
+)
 NOT_FINAL = {
     "STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_POSTPONED",
     "STATUS_ABANDONED", "STATUS_SUSPENDED", "STATUS_DELAYED",
@@ -297,6 +304,122 @@ def grade_row(row, sides, league, matcher):
     return home_score, away_score, outcome(margin)
 
 
+
+def _tennis_void_status(event, comp):
+    st = (comp.get("status") or {}).get("type") or {}
+    ev_st = (event.get("status") or {}).get("type") or {}
+    blob = " ".join(
+        str(d.get(k) or "")
+        for d in (st, ev_st)
+        for k in ("name", "description", "detail", "shortDetail")
+    )
+    notes = " ".join(
+        str(n.get("text") or "")
+        for n in (comp.get("notes") or [])
+        if isinstance(n, dict)
+    )
+    return bool(TENNIS_VOID_RE.search(blob + " " + notes))
+
+
+def _tennis_sets_won(c1, c2):
+    ls1 = c1.get("linescores") or []
+    ls2 = c2.get("linescores") or []
+    s1 = s2 = 0
+    for a, b in zip(ls1, ls2):
+        va = number(a.get("value") if isinstance(a, dict) else a)
+        vb = number(b.get("value") if isinstance(b, dict) else b)
+        if va is None or vb is None:
+            continue
+        if va > vb:
+            s1 += 1
+        elif vb > va:
+            s2 += 1
+    if s1 == 0 and s2 == 0:
+        # Fallback if winner flag exists without linescores
+        if c1.get("winner") is True and c2.get("winner") is False:
+            return 1, 0
+        if c2.get("winner") is True and c1.get("winner") is False:
+            return 0, 1
+    return s1, s2
+
+
+def _find_tennis_match(boards, start, away, home):
+    if is_doubles_name(away) or is_doubles_name(home):
+        raise Skip("doubles matches are not graded")
+    matcher = PlayerMatcher({norm_player(away): {"name": away}, norm_player(home): {"name": home}})
+    ak = norm_player(away)
+    hk = norm_player(home)
+    if not ak or not hk or ak == hk:
+        raise Skip("invalid or identical tennis player names")
+
+    base_day = start.astimezone(ET).date()
+    days = [
+        (base_day + timedelta(days=offset)).strftime("%Y%m%d")
+        for offset in (0, -1, 1)
+    ]
+    found = {}
+    for tour_key in ("tennis_atp", "tennis_wta"):
+        for day in days:
+            try:
+                events = boards.get(tour_key, day)
+            except Skip:
+                continue
+            for ev in events:
+                for grp in ev.get("groupings") or []:
+                    slug = ((grp.get("grouping") or {}).get("slug") or "").lower()
+                    if slug and "singles" not in slug:
+                        continue
+                    for comp in grp.get("competitions") or []:
+                        c_time = parse_time(comp.get("date") or ev.get("date"))
+                        if c_time is not None and abs((c_time - start).total_seconds()) > 48 * 3600:
+                            continue
+                        comps = comp.get("competitors") or []
+                        if len(comps) != 2:
+                            continue
+                        names = [
+                            ((c.get("athlete") or {}).get("displayName") or "").strip()
+                            for c in comps
+                        ]
+                        if not all(names) or any(is_doubles_name(n) for n in names):
+                            continue
+                        m0 = matcher.match(names[0])
+                        m1 = matcher.match(names[1])
+                        if {m0, m1} == {ak, hk}:
+                            cid = str(comp.get("id") or f"{ev.get('id')}:{names[0]}:{names[1]}")
+                            c_away = comps[0] if m0 == ak else comps[1]
+                            c_home = comps[1] if m0 == ak else comps[0]
+                            found[cid] = (ev, comp, c_away, c_home)
+    if len(found) > 1:
+        raise Skip("multiple matching ESPN tennis matches")
+    if len(found) == 1:
+        return next(iter(found.values()))
+    raise Skip("no confident ESPN tennis match for date and both players")
+
+
+def grade_tennis_row(row, ev, comp, c_away, c_home, away, home):
+    if row.get("market") != "Moneyline":
+        raise Skip(f"unsupported tennis market {row.get('market')!r}")
+    if _tennis_void_status(ev, comp):
+        return "", "", "void"
+    w_away = c_away.get("winner") is True
+    w_home = c_home.get("winner") is True
+    if w_away == w_home:
+        raise Skip("tennis match has no unambiguous winner")
+    side = side_of("Moneyline", (row.get("pick") or "").strip())
+    if not side:
+        raise Skip("missing pick selection")
+    matcher = PlayerMatcher({norm_player(away): {"name": away}, norm_player(home): {"name": home}})
+    picked_key = matcher.match(side)
+    if picked_key == norm_player(away):
+        picked_won = w_away
+    elif picked_key == norm_player(home):
+        picked_won = w_home
+    else:
+        raise Skip("pick does not confidently identify one player")
+    away_sets, home_sets = _tennis_sets_won(c_away, c_home)
+    return home_sets, away_sets, ("win" if picked_won else "loss")
+
+
 def grade_rows(rows, now=None, boards=None):
     now = now or datetime.now(timezone.utc)
     boards = boards or Scoreboards()
@@ -313,21 +436,32 @@ def grade_rows(rows, now=None, boards=None):
             if start >= now:
                 continue
             league = (row.get("league") or "").strip().lower()
-            if league not in ESPN:
+            if league != "tennis" and league not in ESPN:
                 raise Skip("unsupported league")
             parts = (row.get("game") or "").split(" @ ")
             if len(parts) != 2 or not all(p.strip() for p in parts):
                 raise Skip("game is not in Away @ Home format")
             away, home = (p.strip() for p in parts)
-            matcher = load_matcher(league)
-            if norm(away) == norm(home):
-                raise Skip("away and home teams are identical")
-            event, comp, sides = find_game(boards, league, start, away, home, matcher)
-            if not is_final(event, comp):
-                status = (comp.get("status") or event.get("status") or {}).get("type") or {}
-                print(f"Pending grading {label} | {status.get('name') or 'not final'}")
-                continue
-            home_score, away_score, result = grade_row(row, sides, league, matcher)
+            if league == "tennis":
+                event, comp, c_away, c_home = _find_tennis_match(boards, start, away, home)
+                if _tennis_void_status(event, comp):
+                    home_score, away_score, result = "", "", "void"
+                elif not is_final(event, comp):
+                    status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+                    print(f"Pending grading {label} | {status.get('name') or 'not final'}")
+                    continue
+                else:
+                    home_score, away_score, result = grade_tennis_row(row, event, comp, c_away, c_home, away, home)
+            else:
+                matcher = load_matcher(league)
+                if norm(away) == norm(home):
+                    raise Skip("away and home teams are identical")
+                event, comp, sides = find_game(boards, league, start, away, home, matcher)
+                if not is_final(event, comp):
+                    status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+                    print(f"Pending grading {label} | {status.get('name') or 'not final'}")
+                    continue
+                home_score, away_score, result = grade_row(row, sides, league, matcher)
         except Skip as e:
             skipped += 1
             print(f"Skipped grading {label} | {e}")

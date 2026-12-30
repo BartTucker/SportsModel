@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
 WINDOWS = {"cbb": timedelta(hours=48), "cfb": timedelta(hours=48),
-           "nba": timedelta(hours=48), "nfl": timedelta(days=7)}
+           "nba": timedelta(hours=48), "nfl": timedelta(days=7),
+           "tennis": timedelta(hours=48)}
 
 PLACEHOLDER = re.compile(
     r"\b(?:tbd|tba|tbf|tbc|unknown|placeholder|to be determined|to be announced|winner|winners|loser|losers|seed)\b",

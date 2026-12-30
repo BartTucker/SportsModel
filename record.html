@@ -381,7 +381,7 @@
       html += '</div>';
       if (s.missingOdds) html += '<p class="muted">' + s.missingOdds + ' winning pick(s) had no valid odds and are not included in units.</p>';
 
-      const sports = ['CBB','NFL','NBA','CFB'];
+      const sports = ['CBB','NFL','NBA','CFB','TENNIS'];
       rows.forEach(r => {
         const lg = String(r.league || '').toUpperCase();
         if (lg && !sports.includes(lg)) sports.push(lg);

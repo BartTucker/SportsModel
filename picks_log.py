@@ -173,6 +173,7 @@ GRADE_CUTOFFS = {
     "nba": {"Spread": 2.0, "Total": 3.0},
     "nfl": {"Spread": 1.5, "Total": 2.5},
     "cfb": {"Spread": 2.0, "Total": 3.0},
+    "tennis": {},
 }
 # Moneyline plays use one cutoff for every league: edge in percentage points.
 ML_CUTOFF = 4.0
