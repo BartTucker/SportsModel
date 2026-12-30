@@ -324,7 +324,7 @@ def build_recs(rows):
                     "deep_link": home_spread["deep_link"],
                     "id": home_spread.get("id"),
                     "line": home_spread["line"], "side": home_spread.get("home") or home_full,
-                    "event_id": home_spread.get("event_id", ""),
+                    "event_id": home_spread.get("event_id", ""), "_home_key": home_key, "_away_key": away_key,
                     "event_start_time": home_spread.get("event_start_time", ""),
                 })
             elif edge <= -CBB_V2_EDGE_CUTOFFS["Spread"] and away_spread:
@@ -337,7 +337,7 @@ def build_recs(rows):
                     "deep_link": away_spread["deep_link"],
                     "id": away_spread.get("id"),
                     "line": away_spread["line"], "side": away_spread.get("away") or away_full,
-                    "event_id": away_spread.get("event_id", ""),
+                    "event_id": away_spread.get("event_id", ""), "_home_key": home_key, "_away_key": away_key,
                     "event_start_time": away_spread.get("event_start_time", ""),
                 })
 
@@ -358,7 +358,7 @@ def build_recs(rows):
                     "deep_link": over["deep_link"],
                     "id": over.get("id"),
                     "line": bt, "side": "Over",
-                    "event_id": over.get("event_id", ""),
+                    "event_id": over.get("event_id", ""), "_home_key": home_key, "_away_key": away_key,
                     "event_start_time": over.get("event_start_time", ""),
                 })
             elif mt <= bt - CBB_V2_EDGE_CUTOFFS["Total"]:
@@ -369,7 +369,7 @@ def build_recs(rows):
                     "deep_link": under["deep_link"],
                     "id": under.get("id"),
                     "line": bt, "side": "Under",
-                    "event_id": under.get("event_id", ""),
+                    "event_id": under.get("event_id", ""), "_home_key": home_key, "_away_key": away_key,
                     "event_start_time": under.get("event_start_time", ""),
                 })
 
@@ -386,7 +386,13 @@ def build_recs(rows):
 
     for r in recs:
         away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
-        home_key, away_key = match_team(home_full), match_team(away_full)
+        # Prefer the keys resolved when the game was projected: a book's own
+        # spelling on the chosen price may not match by name.
+        home_key = r.pop("_home_key", None) or match_team(home_full)
+        away_key = r.pop("_away_key", None) or match_team(away_full)
+        if not home_key or not away_key or home_key not in RATINGS or away_key not in RATINGS:
+            print(f"CBB reasoning skipped (unmatched name): {r['game']} | {r['pick']}")
+            continue
         home_edge = home_edge_for({r["market"]: {0: r}}, home_full, away_full, "cbb", match_team)
         if r["market"] != "Moneyline":
             r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key, home_edge=home_edge), RATINGS, home_edge, "home court")

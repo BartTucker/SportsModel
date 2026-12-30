@@ -2,6 +2,10 @@
 
 ## 2026-12-30
 
+### fix: CBB board crashed writing pick explanations (KeyError: None)
+- **Cause:** After the team-name grouping change, a logged pick keeps the chosen book's own spelling of the game. When that spelling is one the ratings aliases do not recognize (the game itself was matched through the other book's spelling or the event id), the explanation step looked up `ratings[None]` and `update_cbb.py` exited with `KeyError: None`. The workflow restored the previous CBB files, so `cbb/board.html` stayed at its 15:37 UTC version through the later updates. Run logs show this KeyError, not a string-line TypeError.
+- **Fix:** Each CBB spread, total, and moneyline recommendation now carries the team keys resolved when the game was projected, and the explanation step uses those keys. If a team still cannot be resolved, the explanation is skipped and logged instead of failing the board. The temporary keys are removed before picks are saved.
+
 ### fix: stop duplicate CBB picks from team-name variants
 - **What changed:** DraftKings and FanDuel sometimes spell the same team differently ("Loyola (MD)" / "Loyola Maryland", "Saint Bonaventure" / "St. Bonaventure", "Saint Josephs" / "Saint Joseph's"). The CBB board grouped odds by the raw "Away @ Home" text, so one game could be evaluated twice and log the same spread twice. CBB odds are now grouped by SharpAPI event_id (or by the matched teams when no event_id is present), and each spread side takes the best available line and price across books. Logged game and team names keep the chosen book's own spelling so closing-line capture still finds its rows.
 - **Dedup:** `picks_log` compares CBB spread and moneyline sides, and game names, by canonical team key from `cbb/ratings.json` aliases, so a spelling variant cannot log a play that is already logged. Other leagues are unchanged.

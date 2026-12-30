@@ -403,6 +403,7 @@ def moneyline_recs(rows, league, match_team, project_game, min_edge=None, game_k
                     "line": odds, "side": team,
                     "event_id": row.get("event_id") or "",
                     "event_start_time": row.get("event_start_time") or "",
+                    "_home_key": home_key, "_away_key": away_key,
                     "ml_opp_odds": opp["odds_american"],
                     "why": (f"Model gives {team} a {model_p * 100:.0f}% win chance vs "
                             f"{market_p * 100:.0f}% implied by {_fmt_odds(odds)} (no-vig). "
