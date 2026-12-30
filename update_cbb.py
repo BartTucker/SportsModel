@@ -70,6 +70,11 @@ FALLBACK_MASCOTS = {
 
 HOME_COURT = 3.2
 MODEL_VERSION = "cbb-v2"
+# Pause switch: while True, the CBB board still shows projections and plays, with a
+# note that picks are paused, but no new CBB picks are logged to picks/picks.csv.
+# Set back to False only after the ratings calibration check passes.
+CBB_PICKS_PAUSED = True
+CBB_PAUSED_NOTE = "CBB picks paused while ratings are recalibrated"
 
 
 def _norm_team(name):
@@ -481,6 +486,8 @@ def write_html(recs, review=()):
 </body>
 </html>
 """
+    if CBB_PICKS_PAUSED:
+        html = html.replace("<body>", f'<body>\n  <div class="paused-note"><b>{CBB_PAUSED_NOTE}</b></div>', 1)
     from final_section import final_section_html
     html = html.replace("  <footer>", "  " + final_section_html("cbb") + "  <footer>", 1)
     Path("cbb/board.html").write_text(html)
@@ -493,6 +500,9 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("cbb", MODEL_VERSION, recs)
+    if CBB_PICKS_PAUSED:
+        print(f"{CBB_PAUSED_NOTE}: {len(recs)} CBB plays shown but not logged")
+    else:
+        save_picks("cbb", MODEL_VERSION, recs)
     from close_lines import update_closing
     update_closing("cbb", rows)
