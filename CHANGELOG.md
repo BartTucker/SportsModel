@@ -2,6 +2,9 @@
 
 ## 2026-12-30
 
+### data: flag pre-calibration cbb-v2 picks as bad_ratings
+- **What changed:** Set flag=bad_ratings on 60 of the 62 cbb-v2 picks logged at 10:37 AM ET on 2026-12-30, before the CBB ratings calibration fix. The other two remain flagged duplicate. Picks logged after the fix are unchanged.
+
 ### pause: stop logging new cbb-v2 picks while ratings are recalibrated
 - **What changed:** `update_cbb.py` has a switch, `CBB_PICKS_PAUSED`. While it is True, the CBB board still shows projections and plays, plus the note "CBB picks paused while ratings are recalibrated", but `save_picks` is not called, so no new CBB picks are logged. It was turned on in commit 7a301ca and turned off again after the calibration below passed.
 
