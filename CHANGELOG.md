@@ -2,6 +2,16 @@
 
 ## 2026-12-30
 
+### feat: rate every Division I team in the CBB model (cbb-v2)
+- **What changed:** The CBB board now rates all 365 Division I teams instead of the 29 hand-set teams, so games between any two rated D1 teams can be projected. New `build_cbb_ratings.py` writes `cbb/ratings.json` (offense, defense, pace, D1 games played, ESPN team id, and name aliases), and `update_cbb.py` loads it, falling back to the original 29 hand-set ratings only if the file is missing. The Update Boards workflow refreshes the ratings once per UTC day without the SharpAPI key, the same way tennis ratings refresh, and restores the previous file if a refresh fails.
+- **Data source:** ESPN's free public D1 team list, daily D1 scoreboards and game box scores for the 2026-27 season. Possessions are estimated as FGA - OREB + turnovers + 0.475 x FTA. Ratings are opponent-adjusted offense and defense (points per 100 possessions) and pace (possessions per game) on the same scale as the old ratings, adjusted to a neutral site with the model's 3.2-point home edge, and regressed toward the D1 average by 3 pseudo-games. Games against non-D1 opponents are dropped. Teams need at least 5 D1 games to be rated.
+- **Not changed:** The projection formula is unchanged: points = pace x (team offense + opponent defense) / 2 / 100, home edge 3.2 (0 at ESPN neutral sites), moneyline win probability from margin / 11.0.
+- **Names:** Team matching now uses the aliases in `cbb/ratings.json` (ESPN location, display, short and mascot names plus common variants), still requiring the whole school name, optionally followed by its mascot.
+- **Version and cutoffs:** New CBB picks are logged as `cbb-v2`. Temporary stricter cutoffs in `picks_log.CBB_V2_EDGE_CUTOFFS`: spread 3.0 (was 2.0), total 4.5 (was 3.0), moneyline 6.0 pp (was 4.0). They stay until about 30 graded cbb-v2 picks, when the weekly review may lower them. Grades for cbb-v2 are relative to the new cutoffs. Review limits are unchanged (spread > 10, total > 15, moneyline > 15 pp). Older cbb-v1 picks are not changed.
+- **Logging:** Each run prints every projected game's model margin and total next to the market spread and total, and lists odds events it could not project.
+
+## 2026-12-30
+
 ### feat: add clickable units breakdown to live record
 - 2026-12-30: Made the Live record Units figure expandable into a newest-first, per-play units breakdown of graded clean picks, with running totals and sport and market subtotals.
 

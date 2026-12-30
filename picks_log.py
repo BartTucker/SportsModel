@@ -125,7 +125,7 @@ def save_picks(league, model_version, recs):
             "odds_id": r.get("id", ""),
             "event_id": r.get("event_id", "") or "",
             "event_start_time": r.get("event_start_time", "") or "",
-            "grade": grade_for(r["market"], league, r.get("edge")),
+            "grade": grade_for(r["market"], league, r.get("edge"), model_version=model_version),
             "ml_opp_odds": "" if r.get("ml_opp_odds") in (None, "") else _fmt_line(r.get("ml_opp_odds")),
         })
 
@@ -180,6 +180,11 @@ ML_CUTOFF = 4.0
 for _cuts in GRADE_CUTOFFS.values():
     _cuts["Moneyline"] = ML_CUTOFF
 
+# Temporary stricter CBB cutoffs for cbb-v2 (all-Division-I ESPN ratings, from
+# 2026-12-30). They stay in place until about 30 graded cbb-v2 picks, when the
+# weekly review may lower them. Older cbb-v1 picks keep the cutoffs above.
+CBB_V2_EDGE_CUTOFFS = {"Spread": 3.0, "Total": 4.5, "Moneyline": 6.0}
+
 # Standard deviation (points) of the final margin around the model's projected
 # margin. Home win probability = normal CDF(projected home margin / ML_SD).
 ML_SD = {"nfl": 13.5, "cfb": 16.0, "cbb": 11.0, "nba": 12.0}
@@ -197,9 +202,12 @@ GRADE_BUCKETS = (
 )
 
 
-def grade_for(market, league, edge):
+def grade_for(market, league, edge, model_version=None):
     """Return the letter grade, 'review' above the guardrail, or '' below cutoff."""
-    cutoff = GRADE_CUTOFFS.get(league, {}).get(market)
+    if league == "cbb" and model_version == "cbb-v2":
+        cutoff = CBB_V2_EDGE_CUTOFFS.get(market)
+    else:
+        cutoff = GRADE_CUTOFFS.get(league, {}).get(market)
     try:
         value = float(edge)
     except (TypeError, ValueError):
@@ -282,7 +290,7 @@ def _ml_games(rows):
     return games
 
 
-def moneyline_recs(rows, league, match_team, project_game):
+def moneyline_recs(rows, league, match_team, project_game, min_edge=None):
     """Moneyline plays: model win probability vs each book's no-vig probability.
 
     project_game(name, home_full, away_full, game_rows) returns
@@ -322,7 +330,7 @@ def moneyline_recs(rows, league, match_team, project_game):
                     continue
                 model_p = p_home if side == "home" else 1.0 - p_home
                 edge = (model_p - market_p) * 100.0
-                if edge + 1e-9 < ML_CUTOFF:
+                if edge + 1e-9 < (ML_CUTOFF if min_edge is None else min_edge):
                     continue
                 team = home_full if side == "home" else away_full
                 odds = row["odds_american"]

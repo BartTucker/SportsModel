@@ -12,14 +12,19 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from pick_reasoning import explain_pick, why_html, start_time_html
-from picks_log import grade_for, moneyline_recs, mark_correlated
+from picks_log import grade_for, moneyline_recs, mark_correlated, CBB_V2_EDGE_CUTOFFS
 from event_filter import home_edge_for, filter_scheduled
 
 API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
     raise SystemExit("Missing SHARPAPI_KEY environment variable")
 
-RATINGS = {
+# Ratings come from cbb/ratings.json, built daily by build_cbb_ratings.py from
+# ESPN's free public D1 scoreboards and box scores (opponent-adjusted offense,
+# defense and pace on the same scale as the original 29 hand-set ratings).
+# The original hand-set ratings below are only a fallback if that file is
+# missing or unreadable.
+FALLBACK_RATINGS = {
     "Illinois": (133.5, 97.4, 76.1), "Houston": (123.5, 91.9, 66.1),
     "Kansas": (123.5, 93.9, 72.4), "Duke": (120.4, 91.8, 70.1),
     "Arizona": (124.4, 95.1, 72.1), "Virginia": (121.9, 93.6, 69.6),
@@ -37,7 +42,7 @@ RATINGS = {
     "Bryant": (100.0, 112.0, 68.0),
 }
 
-ALIASES = {
+FALLBACK_ALIASES = {
     "belmont": "Belmont", "northern iowa": "Northern Iowa", "utah": "Utah",
     "air force": "Air Force", "bradley": "Bradley", "valparaiso": "Valparaiso",
     "boise": "Boise State", "boise state": "Boise State", "lamar": "Lamar", "cincinnati": "Cincinnati",
@@ -50,9 +55,7 @@ ALIASES = {
     "ucla": "UCLA", "texas": "Texas",
 }
 
-HOME_COURT = 3.2
-
-MASCOTS = {
+FALLBACK_MASCOTS = {
     "Illinois": "fighting illini", "Houston": "cougars", "Kansas": "jayhawks",
     "Duke": "blue devils", "Arizona": "wildcats", "Virginia": "cavaliers",
     "Vanderbilt": "commodores", "Indiana": "hoosiers", "Florida": "gators",
@@ -65,15 +68,71 @@ MASCOTS = {
     "Harvard": "crimson", "Bryant": "bulldogs",
 }
 
+HOME_COURT = 3.2
+MODEL_VERSION = "cbb-v2"
+
+
+def _norm_team(name):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(name or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
+    s = s.replace("&", " and ").replace("'", "").replace("’", "")
+    s = re.sub(r"[().]", " ", s).replace("-", " ")
+    return " ".join(s.split())
+
+
+def _load_ratings(path="cbb/ratings.json"):
+    """Return (ratings, aliases, mascots, built_at). Falls back to the 29 hand-set teams."""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        ratings = {k: (float(v["off"]), float(v["def"]), float(v["pace"]))
+                   for k, v in data["teams"].items()}
+        if len(ratings) < 100:
+            raise ValueError("too few rated teams")
+        aliases = {_norm_team(a): k for a, k in data.get("aliases", {}).items()}
+        for k in ratings:
+            aliases.setdefault(_norm_team(k), k)
+        mascots = {k: _norm_team(v) for k, v in data.get("mascots", {}).items()}
+        return ratings, aliases, mascots, data.get("built_at", "")
+    except Exception as e:
+        print(f"Warning: could not load {path} ({e}); using fallback hand-set ratings")
+        aliases = {_norm_team(a): k for a, k in FALLBACK_ALIASES.items()}
+        return dict(FALLBACK_RATINGS), aliases, {}, ""
+
+
+_LOADED_RATINGS = _load_ratings()
+RATINGS = _LOADED_RATINGS[0]
+ALIASES = _LOADED_RATINGS[1]
+MASCOTS = _LOADED_RATINGS[2]
+RATINGS_BUILT_AT = _LOADED_RATINGS[3]
+_ALIAS_ORDER = sorted(ALIASES, key=len, reverse=True)
+
+
 def match_team(name: str):
-    """Match the whole school name at the start, optionally followed only by its mascot."""
-    n = " ".join((name or "").lower().split())
-    for a in sorted(ALIASES, key=len, reverse=True):
-        if n == a or n.startswith(a + " "):
+    """Match the whole school name, optionally followed only by its mascot.
+
+    The longest matching school alias wins, so "Kansas State Wildcats" is
+    Kansas State, not Kansas.
+    """
+    n = _norm_team(name)
+    if not n:
+        return None
+    if n in ALIASES:
+        return ALIASES[n]
+    for a in _ALIAS_ORDER:
+        if n.startswith(a + " "):
             k = ALIASES[a]
             rest = n[len(a):].strip()
-            return k if not rest or rest == MASCOTS[k] else None
+            mascot = MASCOTS.get(k) if MASCOTS else FALLBACK_MASCOTS.get(k)
+            if mascot and (rest == mascot or rest.startswith(mascot + " ")):
+                return k
+            # A longer alias may still match exactly with its mascot; keep looking
+            # only if this alias is a prefix of another school's name.
+            continue
     return None
+
 
 def _sel_matches(key, sel):
     """True if spread selection sel refers to team key."""
@@ -180,6 +239,7 @@ def build_recs(rows):
                                      "event_id": r.get("event_id") or "", "event_start_time": r.get("event_start_time") or ""}
 
     recs = []
+    n_projected = 0
     for name, mkts in sorted(events.items()):
         parts = name.split(" @ ")
         if len(parts) != 2:
@@ -189,11 +249,21 @@ def build_recs(rows):
         away_key = match_team(away_full)
         proj = project(home_key, away_key)
         if not proj:
+            missing = [n for n, k in ((away_full, away_key), (home_full, home_key)) if not k or k not in RATINGS]
+            print(f"CBB not projected: {name} | no rating for: {', '.join(missing) or 'unknown'}")
             continue
+        n_projected += 1
         home_edge = home_edge_for(mkts, home_full, away_full, "cbb", match_team)
         if home_edge == 0:
             proj = project(home_key, away_key, home_edge=0.0)
         print(f"CBB home edge: {name} | {home_edge:g}")
+        mkt_spread = next((p["line"] for (sel, line), p in mkts.get("point_spread", {}).items()
+                           if _sel_matches(home_key, sel) and p.get("line") is not None), None)
+        mkt_total = next((p["line"] for (sel, line), p in mkts.get("total_points", {}).items()
+                          if p.get("line") is not None), None)
+        print(f"CBB projection: {name} | model margin home {proj['exp_margin']:+.1f} | model total {proj['exp_total']:.1f}"
+              f" | market home spread {mkt_spread if mkt_spread is not None else 'n/a'}"
+              f" | market total {mkt_total if mkt_total is not None else 'n/a'}")
 
         home_spread = away_spread = None
         for (sel, line), p in mkts.get("point_spread", {}).items():
@@ -204,7 +274,7 @@ def build_recs(rows):
 
         if home_spread and home_spread.get("line") is not None:
             edge = proj["exp_margin"] + home_spread["line"]
-            if edge >= 2.0:
+            if edge >= CBB_V2_EDGE_CUTOFFS["Spread"]:
                 recs.append({
                     "game": name, "market": "Spread",
                     "pick": f"{home_full} {home_spread['line']:+.1f}",
@@ -217,7 +287,7 @@ def build_recs(rows):
                     "event_id": home_spread.get("event_id", ""),
                     "event_start_time": home_spread.get("event_start_time", ""),
                 })
-            elif edge <= -2.0 and away_spread:
+            elif edge <= -CBB_V2_EDGE_CUTOFFS["Spread"] and away_spread:
                 recs.append({
                     "game": name, "market": "Spread",
                     "pick": f"{away_full} {away_spread['line']:+.1f}",
@@ -240,7 +310,7 @@ def build_recs(rows):
         if over and under and over.get("line") is not None:
             bt = over["line"]
             mt = proj["exp_total"]
-            if mt >= bt + 3.0:
+            if mt >= bt + CBB_V2_EDGE_CUTOFFS["Total"]:
                 recs.append({
                     "game": name, "market": "Total",
                     "pick": f"Over {bt}", "odds": over["odds"], "book": over["book"],
@@ -251,7 +321,7 @@ def build_recs(rows):
                     "event_id": over.get("event_id", ""),
                     "event_start_time": over.get("event_start_time", ""),
                 })
-            elif mt <= bt - 3.0:
+            elif mt <= bt - CBB_V2_EDGE_CUTOFFS["Total"]:
                 recs.append({
                     "game": name, "market": "Total",
                     "pick": f"Under {bt}", "odds": under["odds"], "book": under["book"],
@@ -271,7 +341,7 @@ def build_recs(rows):
         edge = home_edge_for({"game": {0: {"event_start_time": start}}}, home_full, away_full, "cbb", match_team)
         return home_key, away_key, project(home_key, away_key, home_edge=edge)
 
-    recs.extend(moneyline_recs(rows, "cbb", match_team, _ml_project))
+    recs.extend(moneyline_recs(rows, "cbb", match_team, _ml_project, min_edge=CBB_V2_EDGE_CUTOFFS["Moneyline"]))
 
     for r in recs:
         away_full, home_full = [p.strip() for p in r["game"].split(" @ ")]
@@ -280,6 +350,7 @@ def build_recs(rows):
         if r["market"] != "Moneyline":
             r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key, home_edge=home_edge), RATINGS, home_edge, "home court")
     recs = mark_correlated(recs, match_team)
+    print(f"CBB {MODEL_VERSION}: {n_projected} of {len(events)} odds events projected; ratings built {RATINGS_BUILT_AT or 'fallback'}")
 
     recs.sort(key=lambda x: -x["edge"])
     return recs
@@ -341,7 +412,7 @@ def write_html(recs, review=()):
                 sep = "&" if "?" in link else "?"
                 link = link + sep + "state=pa"
             html += f'''<div class="play">
-  <a class="pick" href="{link}" target="_blank" rel="noopener">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">{grade_for(r["market"], "cbb", r["edge"])}</span></a>
+  <a class="pick" href="{link}" target="_blank" rel="noopener">{r["pick"]} ({fmt(r["odds"])}) @{r["book"]} <span class="grade">{grade_for(r["market"], "cbb", r["edge"], model_version=MODEL_VERSION)}</span></a>
   <div class="game">{r["game"]}{start_time_html(r)}</div>
   <div class="details">{r["market"]} · Model edge ~{r["edge"]} {"pp" if r["market"] == "Moneyline" else "pts"} · {r["note"]}</div>
   {why_html(r)}
@@ -358,7 +429,7 @@ def write_html(recs, review=()):
     html += """
   <footer>
     Green text is a link. Tap it to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
-    Some lower-team ratings are still approximate.
+    Team ratings cover Division I and refresh daily from ESPN results.
   </footer>
 </body>
 </html>
@@ -375,6 +446,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("cbb", "cbb-v1", recs)
+    save_picks("cbb", MODEL_VERSION, recs)
     from close_lines import update_closing
     update_closing("cbb", rows)
