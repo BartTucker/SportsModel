@@ -65,6 +65,18 @@
     .detail-result.push { color:#9ca3af; }
     .table-result { display:inline-flex; align-items:center; gap:5px; }
     .pending-details > summary { cursor:pointer; font-size:0.85rem; font-weight:600; }
+    /* Units breakdown */
+    .units-pick { gap:8px; }
+    .units-amount { flex:0 0 auto; text-align:right; max-width:38%; font-variant-numeric:tabular-nums; }
+    .units-amount .units-value { font-weight:700; white-space:nowrap; }
+    .units-amount .muted { font-size:0.72rem; font-variant-numeric:tabular-nums; }
+    .units-subtotals { border-top:1px solid var(--border); padding:10px 0 6px; }
+    .units-subtotals > summary { cursor:pointer; font-size:0.85rem; font-weight:600; }
+    .units-subtotal { display:flex; justify-content:space-between; gap:10px; padding:4px 0; font-size:0.82rem; }
+    .units-subtotal > :first-child { min-width:0; overflow-wrap:anywhere; }
+    .units-subtotal > :last-child { flex:0 0 auto; font-weight:600; white-space:nowrap; }
+    .units-total { display:flex; justify-content:space-between; align-items:baseline; gap:10px; border-top:2px solid var(--border); padding:10px 0 4px; font-weight:700; }
+    .units-total > :last-child { flex:0 0 auto; white-space:nowrap; font-size:1.05rem; }
   </style>
 </head>
 <body>
@@ -360,6 +372,114 @@
       });
     }
 
+    // Units breakdown for the Live record section.
+    let unitsOpen = false;
+    let unitsSubtotalsOpen = false;
+
+    function unitsDetails(allRows, total) {
+      const graded = allRows.filter(r => !(r.flag || '').trim() && resultOf(r));
+      const time = v => { const t = Date.parse(v || ''); return Number.isNaN(t) ? 0 : t; };
+      const sorted = graded.map((r, i) => ({r, i})).sort((a, b) =>
+        time(b.r.event_start_time || b.r.timestamp_utc) - time(a.r.event_start_time || a.r.timestamp_utc) ||
+        time(b.r.timestamp_utc) - time(a.r.timestamp_utc) || b.i - a.i);
+      sorted.forEach(item => {
+        const one = summarize([item.r]);
+        item.units = one.units;
+        item.missingOdds = one.missingOdds > 0;
+      });
+      let running = 0;
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        running += sorted[i].units;
+        sorted[i].running = running;
+      }
+      const value = n => unitsHTML({units:n});
+
+      let html = '<details class="overall" id="unitsDetails"' + (unitsOpen ? ' open' : '') + '>' +
+        '<summary class="metric overall-toggle" id="unitsToggle"><span class="muted">Units</span>' +
+        '<span class="value" id="unitsValue">' + unitsHTML(total) + '</span>' +
+        '<span class="muted">1u risked per pick at logged odds</span>' +
+        '<span class="toggle-hint show">Tap to see units per play ▾</span>' +
+        '<span class="toggle-hint hide">Hide units per play ▴</span></summary>' +
+        '<div class="detail-panel" id="unitsPanel"><div class="dot-legend muted">' +
+        '<span><span class="dot win"></span> Won</span>' +
+        '<span><span class="dot loss"></span> Lost</span>' +
+        '<span><span class="dot push"></span> Push</span>' +
+        '<span>Newest first</span></div>';
+
+      if (!sorted.length) {
+        html += '<div class="muted" style="padding:0 0 10px;">No graded picks yet.</div>';
+      } else {
+        html += '<div class="muted" style="padding-bottom:10px;">Running total is the cumulative units after each play, starting from the oldest.</div>';
+        html += '<div class="units-subtotals"><details id="unitsSubtotals"' + (unitsSubtotalsOpen ? ' open' : '') + '>' +
+          '<summary>Subtotals by sport and market</summary>';
+        const groups = [
+          ['By sport', r => String(r.league || '').toUpperCase()],
+          ['By market', r => String(r.market || '')]
+        ];
+        groups.forEach(([title, key]) => {
+          html += '<h3>' + title + '</h3>';
+          const names = [];
+          graded.forEach(r => { if (!names.includes(key(r))) names.push(key(r)); });
+          names.forEach(name => {
+            const subset = graded.filter(r => key(r) === name);
+            const sub = summarize(subset);
+            html += '<div class="units-subtotal"><span>' + esc(name || 'Unknown') +
+              ' <span class="muted">(' + sub.record + ')</span></span>' + unitsHTML(sub) + '</div>';
+          });
+        });
+        html += '</details></div><ul class="detail-list">';
+        html += sorted.map(({r, units, running, missingOdds}) => {
+          const result = resultOf(r);
+          const label = {win:'Won', loss:'Lost', push:'Push'}[result];
+          let pick = String(r.pick || '');
+          const line = num(r.line);
+          if (r.market !== 'Moneyline' && line !== null) {
+            const m = pick.match(/([+-]?\d+(?:\.\d+)?)\s*$/);
+            if (!m || Number(m[1]) !== line) {
+              pick += ' (' + (r.market === 'Spread' ? (line > 0 ? '+' : '') + line : line) + ')';
+            }
+          }
+          const odds = num(r.odds);
+          const oddsLabel = odds !== null ? (odds > 0 ? '+' : '') + odds : 'odds unavailable';
+          return '<li class="detail-pick units-pick" data-pick-id="' + esc(r.pick_id) + '" data-units="' + esc(units) +
+            '" data-running="' + esc(running) + '" data-time="' + esc(time(r.event_start_time || r.timestamp_utc)) +
+            '"><span class="dot ' + result + '" role="img" aria-label="' + label + '" title="' + label +
+            '"></span><div class="detail-body">' +
+            '<div><strong>' + esc(pick) + ' (' + esc(oddsLabel) + ')</strong> ' +
+            '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span></div>' +
+            '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) + ' · ' + esc(r.game) + '</div>' +
+            '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
+            (missingOdds ? '<div class="muted">No valid odds; counts as 0u</div>' : '') +
+            '</div><div class="units-amount"><div class="units-value">' + value(units) + '</div>' +
+            '<div class="muted">Running ' + signed(running) + 'u</div></div></li>';
+        }).join('') + '</ul>';
+      }
+
+      // Add the per-play values in the same order as the original record.
+      const byRow = new Map(sorted.map(item => [item.i, item.units]));
+      const sum = graded.reduce((acc, r, i) => acc + byRow.get(i), 0);
+      const roundedSum = sorted.reduce((acc, item) => acc + Number(item.units.toFixed(2)), 0);
+      html += '<div class="units-total" id="unitsTotal" data-units="' + esc(sum) + '"><span>Total (' + graded.length +
+        ' graded ' + (graded.length === 1 ? 'pick' : 'picks') + ')</span>' + value(sum) + '</div>';
+      if (Number(roundedSum.toFixed(2)) !== Number(sum.toFixed(2))) {
+        html += '<div class="muted" style="padding-bottom:6px;">Each play is rounded to two decimals for display. The total uses exact values.</div>';
+      } else {
+        html += '<div style="padding-bottom:6px;"></div>';
+      }
+      return html + '</div></details>';
+    }
+
+    function bindUnits() {
+      const units = document.getElementById('unitsDetails');
+      units.addEventListener('toggle', () => {
+        if (units.isConnected) unitsOpen = units.open;
+      });
+      const subtotals = document.getElementById('unitsSubtotals');
+      if (subtotals) subtotals.addEventListener('toggle', () => {
+        if (subtotals.isConnected) unitsSubtotalsOpen = subtotals.open;
+      });
+    }
+
     function renderRecord(allRows, updatedAt) {
       const rows = allRows.filter(r => !(r.flag || '').trim());
       const excluded = allRows.length - rows.length;
@@ -373,7 +493,7 @@
       html += '<div class="metrics">';
       html += overallDetails(rows, s);
       html += metric('Win %', s.winPct, 'Excludes pushes');
-      html += metric('Units', unitsHTML(s), '1u risked per pick at logged odds');
+      html += unitsDetails(rows, s);
       html += metric('Pending', String(s.pending), 'Logged; not yet final');
       html += metric('Beat closing line', pct(s.beat, s.clv.length), s.beat + ' of ' + s.clv.length + ' picks with a closing line');
       html += metric('Avg CLV: spread/total', clvText(s.avgPoints, s.points.length, 'pts'), s.points.length + ' picks');
@@ -392,6 +512,7 @@
       html += '<p class="muted" style="margin-top:10px;">CLV: pts = points for spreads and totals; pp = implied-probability percentage points for moneylines. Positive CLV beat the closing line.</p>';
       document.getElementById('live').innerHTML = html;
       bindOverall();
+      bindUnits();
 
       const by = {};
       rows.forEach(r => { by[r.league] = (by[r.league] || 0) + 1; });
