@@ -251,6 +251,14 @@ def build_recs(rows):
         sel = r.get("selection")
         line = r.get("line")
         odds = r.get("odds_american")
+        # SharpAPI can send lines/odds as strings; keep them numeric for comparisons.
+        try:
+            line = None if line is None or line == "" else float(line)
+            odds = float(odds) if odds is not None else None
+            if odds is not None and odds.is_integer():
+                odds = int(odds)
+        except (TypeError, ValueError):
+            continue
         book = r.get("sportsbook")
         deep = r.get("deep_link")
         oid = r.get("id")
@@ -298,10 +306,10 @@ def build_recs(rows):
             if p.get("line") is None:
                 continue
             if _sel_matches(home_key, sel):
-                if home_spread is None or (p["line"], p["odds"]) > (home_spread["line"], home_spread["odds"]):
+                if home_spread is None or (float(p["line"]), float(p["odds"])) > (float(home_spread["line"]), float(home_spread["odds"])):
                     home_spread = p
             elif _sel_matches(away_key, sel):
-                if away_spread is None or (p["line"], p["odds"]) > (away_spread["line"], away_spread["odds"]):
+                if away_spread is None or (float(p["line"]), float(p["odds"])) > (float(away_spread["line"]), float(away_spread["odds"])):
                     away_spread = p
 
         if home_spread and home_spread.get("line") is not None:

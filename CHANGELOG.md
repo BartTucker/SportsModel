@@ -5,6 +5,7 @@
 ### fix: stop duplicate CBB picks from team-name variants
 - **What changed:** DraftKings and FanDuel sometimes spell the same team differently ("Loyola (MD)" / "Loyola Maryland", "Saint Bonaventure" / "St. Bonaventure", "Saint Josephs" / "Saint Joseph's"). The CBB board grouped odds by the raw "Away @ Home" text, so one game could be evaluated twice and log the same spread twice. CBB odds are now grouped by SharpAPI event_id (or by the matched teams when no event_id is present), and each spread side takes the best available line and price across books. Logged game and team names keep the chosen book's own spelling so closing-line capture still finds its rows.
 - **Dedup:** `picks_log` compares CBB spread and moneyline sides, and game names, by canonical team key from `cbb/ratings.json` aliases, so a spelling variant cannot log a play that is already logged. Other leagues are unchanged.
+- **Fix (same day):** The regrouping compared spread lines across books, and SharpAPI sends some lines as strings, so `update_cbb.py` failed with a TypeError from the 15:48 UTC update onward and the CBB board stayed at its 15:37 UTC version. Lines and odds are now converted to numbers before comparison.
 - **Not changed:** `picks/picks.csv` was not edited. Two duplicate cbb-v2 spread pairs logged at 15:37 UTC on 2026-12-30 remain in the log.
 
 ### feat: rate every Division I team in the CBB model (cbb-v2)

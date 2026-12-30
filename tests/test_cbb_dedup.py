@@ -104,6 +104,19 @@ class CbbVariantDedupTests(unittest.TestCase):
                                     "pick": "Boston University -9.5", "event_id": "e"})
         self.assertFalse(a & c)
 
+    def test_string_lines_do_not_crash_and_best_line_wins(self):
+        rows = variant_rows()
+        for r in rows:
+            if r["sportsbook"] == "draftkings" and r["line"] is not None:
+                r["line"] = str(r["line"])
+                r["odds_american"] = str(r["odds_american"])
+        recs = u.build_recs(rows)
+        keys = [(r["event_id"], r["market"]) for r in recs]
+        self.assertEqual(len(keys), len(set(keys)), keys)
+        loyola = [r for r in recs if r["event_id"] == "evt-loyola" and r["market"] == "Spread"]
+        self.assertEqual(len(loyola), 1)
+        self.assertEqual(float(loyola[0]["line"]), 10.5)
+
 
 if __name__ == "__main__":
     unittest.main()
