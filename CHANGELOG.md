@@ -2,6 +2,9 @@
 
 ## 2026-12-30
 
+### feat: add clickable units breakdown to live record
+- 2026-12-30: Made the Live record Units figure expandable into a newest-first, per-play units breakdown of graded clean picks, with running totals and sport and market subtotals.
+
 ### feat: add experimental tennis model (tennis-v0)
 - **What changed:** Added an experimental surface-adjusted Elo tennis model (`build_tennis_ratings.py`, `tennis/ratings.json`, `tennis_names.py`, `update_tennis.py`, `tennis/board.html`) covering ATP and WTA singles moneylines against DraftKings and FanDuel lines.
 - **Ratings:** 50/50 blend of overall Elo and surface Elo (Hard, Clay, Grass; surface weight ramps linearly over the first 5 surface matches) using standard match-count K-factor decay (`250 / (n + 5)^0.4`). Built from free public match history: `Aneeshers/tennis-sackmann-archive` (2022-2024 ATP/WTA main + qual/Challenger/ITF, mirroring Jeff Sackmann's offline repos), `minmaxxxer/atp-wta-matches-with-odds` (2025-2026 ATP/WTA singles, updated weekly), and recent completed singles matches from ESPN's public ATP/WTA scoreboards. Players with fewer than 20 rated matches or unmatched/ambiguous names are skipped.
