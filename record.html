@@ -88,7 +88,7 @@
 <body>
   <h1>Model Record</h1>
   <p class="sub">Every clean green play the boards have shown. Updated automatically.</p>
-  <p style="margin-bottom:16px;"><a href="index.html">← All boards</a></p>
+  <p style="margin-bottom:16px;"><a href="index.html">← All boards</a> · <a href="nfl-td/board.html">NFL anytime TD scorers</a></p>
 
   <section class="stat" id="liveRecord">
     <h2>Live record</h2>
@@ -713,7 +713,7 @@
       html += evSummaryHTML(rows);
       if (s.missingOdds) html += '<p class="muted">' + s.missingOdds + ' winning pick(s) had no valid odds and are not included in units.</p>';
 
-      const sports = ['CBB','NFL','NBA','NHL','CFB','TENNIS'];
+      const sports = ['CBB','NFL','NBA','NHL','CFB','TENNIS','NFL-TD'];
       rows.forEach(r => {
         const lg = String(r.league || '').toUpperCase();
         if (lg && !sports.includes(lg)) sports.push(lg);
