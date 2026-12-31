@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-31
+
+### fix: grade uncovered tennis matches and keep closing lines pregame
+- **Tennis grading:** ESPN ATP/WTA scoreboards cover tour events such as Brisbane, but not the ITF and UTR matches already logged. Verified public results for those finished matches are stored in `tennis/manual_results.csv`, and grading applies them when ESPN has no result. Unverified matches stay ungraded.
+- **Closing lines:** Close capture ignores live odds and odds rows whose event has already started, and it does not freeze a snapshot captured at or after the scheduled start. Moneyline snapshots with an off-board price of +/-5000 or longer, such as Yoana Moneva's opposite price of -10000, are not frozen as the close. That Moneva close and its CLV were cleared.
+- **NHL:** Goalie confirmation continues to run. NHL picks use league `nhl`, and the record page groups leagues case-insensitively, so they are counted under NHL.
+
 ## 2026-12-30
 
 ### feat: NHL starting-goalie confirmation (nhl-v0)
