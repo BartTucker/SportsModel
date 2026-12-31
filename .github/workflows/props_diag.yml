@@ -1,0 +1,96 @@
+name: Props Diagnostic (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check NBA player prop markets (logs market names and counts only)
+        env:
+          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.error, urllib.parse
+          from collections import Counter, defaultdict
+          KEY = os.environ.get("SHARPAPI_KEY", "")
+          print("key present:", bool(KEY))
+
+          def get(path):
+              req = urllib.request.Request("https://api.sharpapi.io/api/v1/" + path, headers={"X-API-Key": KEY, "Accept": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.loads(r.read().decode("utf-8")), dict(r.headers)
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", "replace")
+                  try:
+                      body = json.loads(body)
+                  except Exception:
+                      body = body[:300]
+                  return e.code, body, dict(e.headers)
+
+          def scrub(x):
+              s = json.dumps(x)[:600]
+              return s.replace(KEY, "***") if KEY else s
+
+          st, body, hdr = get("markets?league=nba")
+          print("GET /markets?league=nba ->", st)
+          if st == 200 and isinstance(body, dict):
+              data = body.get("data", body)
+              if isinstance(data, list):
+                  for m in data:
+                      if isinstance(m, dict):
+                          mt = str(m.get("market_type") or m.get("name") or m)
+                          if "player" in mt or m.get("is_player_prop"):
+                              print("  market:", mt, "| events:", m.get("event_count"), "| books:", m.get("sportsbooks"), "| period:", m.get("period"))
+                  print("  total market rows:", len(data))
+              else:
+                  print("  unexpected shape:", type(data).__name__, list(body.keys()))
+          else:
+              print("  body:", scrub(body))
+
+          time.sleep(6)
+          cursor = None
+          counts = Counter()
+          books = defaultdict(set)
+          sides = defaultdict(Counter)
+          sample_fields = None
+          pages = 0
+          total = 0
+          for page in range(4):
+              q = "odds?league=nba&market=player_points,player_rebounds,player_assists&sportsbook=draftkings,fanduel&is_live=false&limit=200"
+              if cursor:
+                  q += "&cursor=" + urllib.parse.quote(cursor)
+              st, body, hdr = get(q)
+              pages += 1
+              print(f"GET props page {page+1} -> {st}; delay header: {hdr.get('X-Data-Delay') or hdr.get('x-data-delay')}")
+              if st != 200 or not isinstance(body, dict):
+                  print("  body:", scrub(body))
+                  break
+              rows = body.get("data") or []
+              total += len(rows)
+              for r in rows:
+                  mt = r.get("market_type")
+                  counts[mt] += 1
+                  books[mt].add(r.get("sportsbook"))
+                  sides[mt][str(r.get("selection_type"))] += 1
+                  if sample_fields is None:
+                      sample_fields = sorted(r.keys())
+              pag = body.get("pagination") or {}
+              if pag.get("warning"):
+                  print("  pagination.warning:", str(pag.get("warning"))[:300])
+              cursor = pag.get("next_cursor") or pag.get("cursor")
+              if not cursor or not pag.get("has_more", True):
+                  break
+              time.sleep(6)
+          print("props rows seen:", total, "over", pages, "page(s)")
+          for mt, c in counts.most_common():
+              print("  ", mt, c, "books:", sorted(b for b in books[mt] if b), "sides:", dict(sides[mt]))
+          print("row fields:", sample_fields)
+          PY
