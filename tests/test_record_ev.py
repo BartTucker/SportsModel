@@ -16,11 +16,12 @@ const els = {};
 function el(){return {innerHTML:'',textContent:'',addEventListener(){},isConnected:true,open:false,querySelector(){return el()},querySelectorAll(){return []}};}
 const ctx = {console, Intl, Date, document:{getElementById(id){return els[id] || (els[id]=el());},querySelector(){return el()},querySelectorAll(){return []}},fetch:()=>Promise.reject(),setInterval(){}};
 vm.createContext(ctx);
-vm.runInContext(js + '\nthis.api={parseCSV,renderRecord,evVerdict,evSummary};', ctx);
+vm.runInContext(js + '\nthis.api={parseCSV,renderRecord,evVerdict,evSummary,lineComparison};', ctx);
 const api = ctx.api;
 const out = {};
 if (input.cases) {
   out.cases = input.cases.map(r => { const v = api.evVerdict(r); return v ? v.label : null; });
+  out.comparisons = input.cases.map(r => api.lineComparison(r));
 }
 let rows = input.rows;
 if (input.csv) rows = api.parseCSV(fs.readFileSync(input.csv, 'utf8'));
@@ -131,6 +132,23 @@ class RecordEVTests(unittest.TestCase):
             # Each pick appears in both the overall record and the units list.
             self.assertEqual(live.count('class="ev-tag ' + cls + '"'), 2)
         self.assertNotIn('data-pick-id="e"', live)
+
+    def test_taken_and_closing_numbers_display(self):
+        cases = [
+            (row(line="10.5", odds="-110", close_line="8.5", close_odds="-115"), "Took +10.5 (-110) · Closed +8.5 (-115)"),
+            (row(), "Took -3 (-110) · Closed -5.5 (-110)"),
+            (row(market="Total", pick="Over 140.5", line="140.5", close_line="141.5"), "Took O 140.5 · Closed 141.5"),
+            (row(market="Total", pick="Under 140.5", line="140.5", close_line="140.5", close_odds="-120"), "Took U 140.5 (-110) · Closed 140.5 (-120)"),
+            (row(market="Moneyline", line="230", odds="230", close_line="205", close_odds="-240"), "Took +230 · Closed +205"),
+            (row(league="nba-props", market="Points", pick="Player Over 20.5", line="20.5", odds="230", close_line="20.5", close_odds="205"), "Took +230 · Closed +205"),
+            (row(league="nba-props", market="Points", pick="Player Over 20.5", line="20.5", odds="-110", close_line="21.5", close_odds="-115"), "Took O 20.5 (-110) · Closed 21.5 (-115)"),
+            (row(line="0", close_line="", close_odds="", snap_line="-2"), "Took 0 (-110) · Close pending"),
+        ]
+        self.assertEqual(run({"cases":[c for c,_ in cases]})["comparisons"], [e for _,e in cases])
+        out=run({"rows":[c for c,_ in cases]})
+        live = out["html"]["live"]
+        for _,expected in cases:
+            self.assertEqual(live.count('<span class="muted line-comparison">' + expected + '</span>'), 2 * sum(1 for _, e in cases if e == expected))
 
     def test_all_logged_lines_match_stored_clv(self):
         out = run({"csv": str(ROOT / "picks" / "picks.csv")})
