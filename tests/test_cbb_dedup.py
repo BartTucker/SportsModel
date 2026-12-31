@@ -4,6 +4,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -22,15 +23,20 @@ def row(eid, book, away, home, mt, sel, line, odds, st, start):
                 selection_type=st, deep_link="", id=f"{eid}-{book}-{mt}-{sel}")
 
 
+def future_start(hours):
+    # Keep fixture games upcoming within the CBB 48-hour window whenever tests run.
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%MZ")
+
+
 def variant_rows():
     rows = []
     e = "evt-bona"
-    s = "2026-12-31T01:00Z"
+    s = future_start(6)
     for book, h in (("draftkings", "Saint Bonaventure"), ("fanduel", "St. Bonaventure")):
         rows += [row(e, book, "VCU", h, "point_spread", f"{h} +6.5", 6.5, -113, "home", s),
                  row(e, book, "VCU", h, "point_spread", "VCU -6.5", -6.5, -107, "away", s)]
     e2 = "evt-loyola"
-    s2 = "2026-12-30T19:00Z"
+    s2 = future_start(4)
     # Lines are far enough from the recalibrated model (Boston by ~11.6) to clear the spread cutoff.
     for book, h, hs in (("fanduel", "Loyola (MD)", 16.5), ("draftkings", "Loyola Maryland", 15.5)):
         rows += [row(e2, book, "Boston University", h, "point_spread", f"{h} +{hs}", hs, -110, "home", s2),
@@ -38,7 +44,7 @@ def variant_rows():
                  row(e2, book, "Boston University", h, "total_points", "Over 139.5", 139.5, -110, "over", s2),
                  row(e2, book, "Boston University", h, "total_points", "Under 139.5", 139.5, -110, "under", s2)]
     e3 = "evt-sju"
-    s3 = "2026-12-31T00:00Z"
+    s3 = future_start(8)
     for book, h in (("draftkings", "Saint Josephs"), ("fanduel", "Saint Joseph's")):
         rows += [row(e3, book, "Rhode Island", h, "moneyline", "Rhode Island", None, 230, "away", s3),
                  row(e3, book, "Rhode Island", h, "moneyline", h, None, -280, "home", s3),

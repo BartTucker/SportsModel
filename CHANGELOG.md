@@ -2,6 +2,11 @@
 
 ## 2026-12-31
 
+### data: flag nba-v1 picks for Dec 31 games as bad_ratings
+- **What changed:** Set flag=bad_ratings on the 11 nba-v1 picks logged for Dec 31 games with the old hardcoded NBA ratings. Rockets @ Warriors picks and all nba-v2 picks are unchanged.
+
+- **Tests:** The CBB dedup test fixtures now use game start times relative to the current time instead of fixed dates.
+
 ### feat: refresh NBA ratings from this season's ESPN results (nba-v2)
 - **What changed:** `update_nba.py` used hardcoded offense/defense/pace ratings that were stale and too spread out: the slope of market spread on model spread for the Dec 30-31 games was 0.432. New `build_nba_ratings.py` writes `nba/ratings.json` from completed 2026-27 regular-season games on ESPN's free public scoreboards and box scores (492 games), using the same opponent-adjusted method as CBB with light regression (3 pseudo-games). `update_nba.py` loads that file and keeps the hardcoded ratings only as a fallback. The Update Boards workflow refreshes the ratings once per UTC day without the SharpAPI key and restores the previous file if a refresh fails.
 - **Scale:** Offense and defense are stored as league average + 2 x (additive rating - league average), the scale the unchanged formula pace x (off + opp def) / 2 / 100 expects. The 2.8 home edge is unchanged.
