@@ -36,6 +36,12 @@ from build_nhl_ratings import (
     price_nhl_game,
     total_probs,
 )
+from nhl_goalies import (
+    decide_basis,
+    goalie_delta,
+    parse_starters,
+    starter_used,
+)
 from event_filter import filter_scheduled
 from final_section import final_section_html
 from pick_reasoning import start_time_html, why_html
@@ -238,7 +244,7 @@ def normalize_rows(rows):
     return out
 
 
-def project_matchup(home_key, away_key, ratings, neutral=False):
+def project_matchup(home_key, away_key, ratings, neutral=False, home_goalie_delta=0.0, away_goalie_delta=0.0):
     teams = ratings.get("teams") or {}
     if home_key not in teams or away_key not in teams:
         return None
@@ -248,8 +254,9 @@ def project_matchup(home_key, away_key, ratings, neutral=False):
     ot_p = float(ratings.get("ot_home_prob", 0.52))
     en_s = float(ratings.get("en_score", EN_SCORE))
     en_t = float(ratings.get("en_tie", EN_TIE))
-    lh = max(0.5, float(H["gf"]) + float(A["ga"]) - lg + he / 2.0)
-    la = max(0.5, float(A["gf"]) + float(H["ga"]) - lg - he / 2.0)
+    # A team's starting goalie changes the goals its opponent is expected to score.
+    lh = max(0.5, float(H["gf"]) + float(A["ga"]) - lg + he / 2.0 + float(away_goalie_delta or 0.0))
+    la = max(0.5, float(A["gf"]) + float(H["ga"]) - lg - he / 2.0 + float(home_goalie_delta or 0.0))
     return price_nhl_game(lh, la, ot_home_prob=ot_p, en_score=en_s, en_tie=en_t)
 
 
@@ -296,13 +303,36 @@ def _build_why(market, pick, model_p, mkt_p, proj, home_key, away_key, injuries)
     return " ".join(p for p in (base, inj, tail) if p)
 
 
+def _goalie_tail(info):
+    basis = info.get("basis")
+    bits = []
+    for side in ("away", "home"):
+        st = info.get(side)
+        if st and st.get("name"):
+            label = "confirmed" if st.get("status") == "confirmed" else (st.get("status") or "listed")
+            d = info.get(side + "_delta") or 0.0
+            bits.append(f"{st['name']} ({label}, {d:+.2f} goals to opponent)")
+    who = "; ".join(bits) if bits else "no starter listed"
+    if basis == "confirmed":
+        return f"Goalies confirmed: {who}."
+    if basis == "probable":
+        return f"Probable starters used within 30 min of puck drop: {who}."
+    if basis == "team_average":
+        return "No starting goalies listed by 30 min before puck drop; team-average goalies used."
+    return f"Tentative — waiting on starting goalies. Listed: {who}."
+
+
 def _best_row(candidates):
     return max(candidates, key=lambda r: float(r["odds_american"]))
 
 
-def build_recs(rows, ratings=None, injuries=None, now=None):
+def build_recs(rows, ratings=None, injuries=None, now=None, starters=None):
     ratings = ratings or load_ratings()
     injuries = injuries if injuries is not None else {}
+    starters = starters if starters is not None else {}
+    goalies = ratings.get("goalies") or {}
+    now = now or datetime.now(timezone.utc)
+    game_goalies = {}
     norm = normalize_rows(rows)
     filtered = filter_scheduled(norm, LEAGUE, match_team=match_team, now=now)
 
@@ -325,7 +355,28 @@ def build_recs(rows, ratings=None, injuries=None, now=None):
 
     for game_name, info in sorted(games.items()):
         home_key, away_key = info["home"], info["away"]
-        proj = project_matchup(home_key, away_key, ratings)
+        ginfo = starters.get((away_key, home_key)) or {}
+        start = ginfo.get("start")
+        if not start:
+            start = next((r.get("event_start_time") for r in info["rows"] if r.get("event_start_time")), None)
+        basis = decide_basis(start, now, ginfo.get("home"), ginfo.get("away"))
+        home_delta = away_delta = 0.0
+        if starter_used(ginfo.get("home"), basis):
+            home_delta, _ = goalie_delta(goalies, home_key, (ginfo.get("home") or {}).get("id"))
+        if starter_used(ginfo.get("away"), basis):
+            away_delta, _ = goalie_delta(goalies, away_key, (ginfo.get("away") or {}).get("id"))
+        game_goalies[game_name] = {
+            "basis": basis,
+            "home": ginfo.get("home"),
+            "away": ginfo.get("away"),
+            "home_delta": home_delta,
+            "away_delta": away_delta,
+            "start": start,
+        }
+        proj = project_matchup(
+            home_key, away_key, ratings,
+            home_goalie_delta=home_delta, away_goalie_delta=away_delta,
+        )
         if not proj:
             continue
 
@@ -456,10 +507,16 @@ def build_recs(rows, ratings=None, injuries=None, now=None):
                             })
 
     recs = sorted(best.values(), key=lambda x: -x["edge"])
+    for rec in recs:
+        info = game_goalies.get(rec["game"]) or {"basis": "tentative"}
+        rec["goalie_basis"] = info.get("basis") or "tentative"
+        rec["goalie_note"] = _goalie_tail(info)
+        if rec.get("why"):
+            rec["why"] = rec["why"].replace("Starting goalies not modeled.", rec["goalie_note"])
     return recs
 
 
-def write_html(recs, review=(), ratings=None):
+def write_html(recs, review=(), ratings=None, tentative=()):
     def fmt(n):
         return f"+{n}" if n > 0 else str(n)
 
@@ -492,6 +549,9 @@ def write_html(recs, review=(), ratings=None):
     .review { border:1px dashed var(--amber); }
     .review .pick { color:var(--amber); }
     .review-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
+    .tentative { border:1px dashed var(--amber); }
+    .tentative .pick { color:var(--amber); }
+    .tentative-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
     .empty { text-align:center; color:var(--muted); padding:30px 10px; }
     footer { margin-top:18px; font-size:0.72rem; color:var(--muted); text-align:center; }
     a { color:var(--muted); }
@@ -501,11 +561,11 @@ def write_html(recs, review=(), ratings=None):
   <header>
     <h1>NHL – Numbers You Can Bet</h1>
     <div class="meta">Updated """ + updated + """ · Tap anywhere on the card to open the book</div>
-    <div class="meta">Grade = size of model edge vs. our 4 pp cutoff, not a guarantee. Starting goalies not modeled""" + escape(cal_note) + """.</div>
+    <div class="meta">Grade = size of model edge vs. our 4 pp cutoff, not a guarantee. Plays stay tentative until both starting goalies are confirmed""" + escape(cal_note) + """.</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a> · <a href="../record.html">Record</a></p>
 """
-    if not recs:
+    if not recs and not tentative:
         html += '<div class="empty">No clear edges right now. More games appear as lines post.</div>'
     else:
         for r in recs:
@@ -523,6 +583,16 @@ def write_html(recs, review=(), ratings=None):
   <div class="details">{escape(mkt_label)} · Model edge ~{r["edge"]} pp · {escape(r["note"])}</div>
   {why_html(r)}
 </a>'''
+    if tentative:
+        html += '<div class="tentative-title">Tentative — waiting on starting goalies · not logged</div>'
+        for r in tentative:
+            mkt_label = "Puck Line" if r["market"] == "Spread" else r["market"]
+            html += '<div class="play tentative">'
+            html += f'<div class="pick">Tentative — waiting on starting goalies · {escape(r["pick"])} ({fmt(r["odds"])}) @{escape(r["book"])} <span class="grade">{escape(grade_for(r["market"], LEAGUE, r["edge"]))}</span></div>'
+            html += f'<div class="game">{escape(r["game"])}{start_time_html(r)}</div>'
+            html += f'<div class="details">{escape(mkt_label)} · Model edge ~{r["edge"]} pp · {escape(r["note"])}</div>'
+            html += why_html(r)
+            html += '</div>'
     if review:
         html += '<div class="review-title">Held for review · edge over 15 pp · not logged</div>'
         for r in review:
@@ -544,7 +614,198 @@ def write_html(recs, review=(), ratings=None):
     html = html.replace("  <footer>", "  " + final_section_html(LEAGUE) + "  <footer>", 1)
     BOARD_FILE.parent.mkdir(parents=True, exist_ok=True)
     BOARD_FILE.write_text(html, encoding="utf-8")
-    print(f"Wrote {BOARD_FILE} with {len(recs)} plays ({len(review)} held for review)")
+    print(f"Wrote {BOARD_FILE} with {len(recs)} plays ({len(tentative)} tentative, {len(review)} held for review)")
+
+
+GOALIE_LOG = Path("nhl/goalie_log.csv")
+GOALIE_FLAG = "goalie_change"
+
+
+def fetch_starters(now=None):
+    """ESPN probable/confirmed starters for today and tomorrow (ET)."""
+    from zoneinfo import ZoneInfo
+    from nhl_goalies import fetch_json
+    now = now or datetime.now(timezone.utc)
+    et = now.astimezone(ZoneInfo("America/New_York")).date()
+    games = {}
+    for day in (et, et + __import__("datetime").timedelta(days=1)):
+        try:
+            data = fetch_json(
+                "https://site.api.espn.com/apis/site/v2/sports/hockey/nhl/scoreboard?dates="
+                + day.strftime("%Y%m%d") + "&limit=200"
+            )
+        except Exception as e:
+            print(f"Note: ESPN NHL starters unavailable for {day} ({type(e).__name__})")
+            continue
+        games.update(parse_starters(data, match_team))
+    print(f"ESPN NHL starter listings: {len(games)} games")
+    return games
+
+
+def _logged_market_prob(row, norm_rows):
+    """No-vig market probability of the logged side at the logged line, current prices preferred."""
+    market = row.get("market")
+    odds = implied_prob(row.get("odds"))
+    game = row.get("game") or ""
+    book = (row.get("book") or "").lower()
+    parts = game.split(" @ ")
+    if len(parts) != 2:
+        return odds
+    away, home = parts[0].strip(), parts[1].strip()
+    side = side_of_pick(market, row.get("pick") or "")
+    line = None
+    try:
+        line = float(row.get("line"))
+    except (TypeError, ValueError):
+        pass
+    mt = {"Moneyline": "moneyline", "Spread": "puck_line", "Total": "total_goals"}.get(market)
+    cands = []
+    for r in norm_rows:
+        if r.get("market_type") != mt:
+            continue
+        if (r.get("away_team") or "") != away or (r.get("home_team") or "") != home:
+            continue
+        if implied_prob(r.get("odds_american")) is None:
+            continue
+        cands.append(r)
+    books = [book] + [b for b in ("draftkings", "fanduel") if b != book]
+    for b in books:
+        at = [r for r in cands if (r.get("sportsbook") or "").lower() == b]
+        if market == "Total":
+            same = [r for r in at if r.get("line") is not None and line is not None and abs(float(r["line"]) - line) < 1e-6]
+            over = [r for r in same if _side_of_row(r, home, away) == "over"]
+            under = [r for r in same if _side_of_row(r, home, away) == "under"]
+            if over and under:
+                po = novig_prob(over[0]["odds_american"], under[0]["odds_american"])
+                if po is None:
+                    continue
+                return po if side.lower() == "over" else 1.0 - po
+        elif market == "Spread":
+            same = [r for r in at if r.get("line") is not None and line is not None and abs(float(r["line"]) - line) < 1e-6]
+            mine = [r for r in same if _team_side(r, side, home, away)]
+            opp = [r for r in at if r.get("line") is not None and line is not None and abs(float(r["line"]) + line) < 1e-6 and not _team_side(r, side, home, away)]
+            if mine and opp:
+                return novig_prob(mine[0]["odds_american"], opp[0]["odds_american"])
+        elif market == "Moneyline":
+            mine = [r for r in at if _team_side(r, side, home, away)]
+            opp = [r for r in at if not _team_side(r, side, home, away)]
+            if mine and opp:
+                return novig_prob(mine[0]["odds_american"], opp[0]["odds_american"])
+    if market == "Moneyline" and row.get("ml_opp_odds"):
+        return novig_prob(row.get("odds"), row.get("ml_opp_odds"))
+    # Without the other side's price, a vigged implied probability would understate the edge.
+    return None
+
+
+def side_of_pick(market, pick):
+    from picks_log import side_of
+    return side_of(market, pick)
+
+
+def _team_side(r, side, home, away):
+    st = _side_of_row(r, home, away)
+    if side == home:
+        return st == "home"
+    if side == away:
+        return st == "away"
+    return False
+
+
+def _model_prob_for_logged(row, proj):
+    market = row.get("market")
+    parts = (row.get("game") or "").split(" @ ")
+    away, home = parts[0].strip(), parts[1].strip()
+    side = side_of_pick(market, row.get("pick") or "")
+    if market == "Moneyline":
+        return proj["p_home_ml"] if side == home else proj["p_away_ml"] if side == away else None
+    if market == "Spread":
+        try:
+            line = float(row.get("line"))
+        except (TypeError, ValueError):
+            return None
+        if side == home:
+            return proj["p_home_m15"] if line < 0 else proj["p_home_p15"]
+        if side == away:
+            return proj["p_away_m15"] if line < 0 else proj["p_away_p15"]
+        return None
+    if market == "Total":
+        try:
+            line = float(row.get("line"))
+        except (TypeError, ValueError):
+            return None
+        p_ov, p_un, _ = total_probs(proj["total_dist"], line)
+        return p_ov if side.lower() == "over" else p_un
+    return None
+
+
+def review_logged_goalie_picks(ratings, starters, norm_rows, now=None):
+    """Flag earlier nhl-v0 picks that no longer qualify once goalies are usable."""
+    from picks_log import read_rows, write_rows, PICKS_FILE
+    now = now or datetime.now(timezone.utc)
+    rows = read_rows()
+    changed = []
+    for row in rows:
+        if (row.get("league") or "").strip().lower() != LEAGUE:
+            continue
+        if (row.get("flag") or "").strip():
+            continue
+        if (row.get("result") or "").strip():
+            continue
+        parts = (row.get("game") or "").split(" @ ")
+        if len(parts) != 2:
+            continue
+        away, home = parts[0].strip(), parts[1].strip()
+        ginfo = starters.get((away, home)) or {}
+        start = row.get("event_start_time") or ginfo.get("start")
+        start_dt = None
+        if start:
+            try:
+                start_dt = datetime.fromisoformat(str(start).replace("Z", "+00:00"))
+            except ValueError:
+                start_dt = None
+        if start_dt is not None and now >= start_dt:
+            continue  # do not rewrite a pick after puck drop
+        basis = decide_basis(start, now, ginfo.get("home"), ginfo.get("away"))
+        if basis == "tentative":
+            continue
+        goalies = ratings.get("goalies") or {}
+        home_delta = away_delta = 0.0
+        if starter_used(ginfo.get("home"), basis):
+            home_delta, _ = goalie_delta(goalies, home, (ginfo.get("home") or {}).get("id"))
+        if starter_used(ginfo.get("away"), basis):
+            away_delta, _ = goalie_delta(goalies, away, (ginfo.get("away") or {}).get("id"))
+        proj = project_matchup(home, away, ratings, home_goalie_delta=home_delta, away_goalie_delta=away_delta)
+        if not proj:
+            continue
+        mp = _model_prob_for_logged(row, proj)
+        mkt = _logged_market_prob(row, norm_rows)
+        if mp is None or mkt is None:
+            print(f"NHL goalie review skipped (missing probability): {row.get('game')} | {row.get('pick')}")
+            continue
+        edge = round((mp - mkt) * 100.0, 1)
+        qualifies = EDGE_CUTOFF <= edge <= REVIEW_LIMIT
+        print(
+            f"NHL goalie review: {row.get('game')} | {row.get('pick')} | basis={basis} | "
+            f"edge={edge} pp | {'keep' if qualifies else 'flag goalie_change'}"
+        )
+        if not qualifies:
+            row["flag"] = GOALIE_FLAG
+            changed.append((row, basis, edge))
+    if changed:
+        write_rows(rows)
+        GOALIE_LOG.parent.mkdir(parents=True, exist_ok=True)
+        new_file = not GOALIE_LOG.exists()
+        with GOALIE_LOG.open("a", encoding="utf-8", newline="") as f:
+            if new_file:
+                f.write("timestamp_utc,pick_id,game,pick,basis,edge_pp,flag\n")
+            stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            for row, basis, edge in changed:
+                f.write(
+                    f"{stamp},{row.get('pick_id','')},{row.get('game','')},{row.get('pick','')},"
+                    f"{basis},{edge},{GOALIE_FLAG}\n"
+                )
+        print(f"Flagged {len(changed)} NHL pick(s) as {GOALIE_FLAG}")
+    return changed
 
 
 def main():
@@ -553,10 +814,14 @@ def main():
     injuries = fetch_injuries()
     raw_rows = fetch_odds()
     norm_rows = normalize_rows(raw_rows)
-    recs = build_recs(norm_rows, ratings=ratings, injuries=injuries)
+    starters = fetch_starters()
+    recs = build_recs(norm_rows, ratings=ratings, injuries=injuries, starters=starters)
     recs, review = split_review(recs)
-    write_html(recs, review, ratings=ratings)
-    save_picks(LEAGUE, MODEL_VERSION, recs)
+    tentative = [r for r in recs if r.get("goalie_basis") == "tentative"]
+    ready = [r for r in recs if r.get("goalie_basis") != "tentative"]
+    write_html(ready, review, ratings=ratings, tentative=tentative)
+    review_logged_goalie_picks(ratings, starters, norm_rows)
+    save_picks(LEAGUE, MODEL_VERSION, ready)
     from close_lines import update_closing
     update_closing(LEAGUE, norm_rows)
 
