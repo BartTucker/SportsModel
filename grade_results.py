@@ -497,14 +497,42 @@ def grade_prop_row(row, event, comp, sides, summary=None):
     return home_score, away_score, outcome(diff), stat
 
 
-def grade_rows(rows, now=None, boards=None):
+MANUAL_TENNIS_RESULTS = Path("tennis/manual_results.csv")
+
+
+def load_manual_tennis_results(path=MANUAL_TENNIS_RESULTS):
+    """Verified public results for tennis matches ESPN does not cover."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    out = {}
+    with path.open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            pid = (row.get("pick_id") or "").strip()
+            result = (row.get("result") or "").strip().lower()
+            if pid and result in ("win", "loss", "push", "void"):
+                out[pid] = row
+    return out
+
+
+def grade_rows(rows, now=None, boards=None, manual_tennis=None):
     now = now or datetime.now(timezone.utc)
     boards = boards or Scoreboards()
+    manual_tennis = load_manual_tennis_results() if manual_tennis is None else manual_tennis
     graded = 0
     skipped = 0
     for row in rows:
         if (row.get("result") or "").strip():
             continue
+        if (row.get("league") or "").strip().lower() == "tennis":
+            manual = manual_tennis.get((row.get("pick_id") or "").strip())
+            if manual:
+                row["home_score"] = str(manual.get("home_score") or "")
+                row["away_score"] = str(manual.get("away_score") or "")
+                row["result"] = (manual.get("result") or "").strip().lower()
+                graded += 1
+                print(f"Graded {row.get('league')} | {row.get('game')} | {row.get('pick')} | manual {row['result']} | {manual.get('source','')}")
+                continue
         label = f"{row.get('league', '')} | {row.get('game', '')} | {row.get('pick', '')}"
         try:
             start = parse_time(row.get("event_start_time"))
