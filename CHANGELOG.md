@@ -2,6 +2,11 @@
 
 ## 2026-12-30
 
+### feat: show taken and closing numbers on each record play
+- **What changed:** record.html now shows the number taken and the closing number next to the EV tag in the overall record, units list, Latest results and Recent picks. Spreads include prices, totals show over/under, and moneylines and props show odds (props also show the lines if the line moved). Plays without a close show Close pending.
+
+## 2026-12-30
+
 ### feat: +EV / -EV closing-line tags on the record page
 - **What changed:** record.html now labels each pick +EV (green), -EV (red) or Even (gray) against its frozen closing line, or shows a dash when no close has been captured. Tags appear in the clickable overall record, the units list, Latest results and Recent picks. A summary near the top shows beat-the-close counts and percentage, average spread/total CLV, and per-league counts. Flagged picks remain excluded.
 - **Rules:** Spreads and totals use the stored clv (positive = beat the close); any half-point counts. If the line is unchanged, the taken price and closing price are compared. Moneylines use no-vig probabilities when both sides are available, otherwise raw implied probabilities. Props compare a moved line first and prices when the line is unchanged. The breakdown tables' Beat close column uses the same rule.
