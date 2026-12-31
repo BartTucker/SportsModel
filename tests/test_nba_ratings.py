@@ -51,7 +51,7 @@ class NbaRatingsFileTests(unittest.TestCase):
         self.assertEqual(u.project("Hornets", "Spurs")["exp_margin"], round(margin, 1))
 
     def test_new_model_version_keeps_normal_cutoffs(self):
-        self.assertEqual(u.MODEL_VERSION, "nba-v2")
+        self.assertEqual(u.MODEL_VERSION, "nba-v3")  # nba-v3 adds the injury penalty
         src = (ROOT / "update_nba.py").read_text()
         self.assertIn('save_picks("nba", MODEL_VERSION, recs)', src)
 

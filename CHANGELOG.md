@@ -2,6 +2,17 @@
 
 ## 2026-12-31
 
+### feat: small ESPN injury penalties for NFL, NBA and CFB; CBB left unchanged
+- **Shared helper:** new `injuries.py` reads ESPN's free public injuries feed (the same source the NHL, NFL TD and NBA props scripts use). Only Out, Injured Reserve and Suspended count at full weight; Doubtful counts at half weight; Questionable, Day-To-Day and Active are ignored. Each sport has a switch: set `NFL_INJURY_ADJ=0`, `NBA_INJURY_ADJ=0` or `CFB_INJURY_ADJ=0` to turn it off. Any ESPN or parsing error means no adjustment, so board updates keep working. Applied penalties show in the board reasoning line as "Injury adj: Team -3.0 (QB X out 6.0)". No new SharpAPI requests.
+- **NFL (nfl-v1 -> nfl-v2):** starting QB out = 6.0 points of team margin. The starting QB is the depth-chart QB1 or the team's season passing-yards leader (ESPN depth charts drop injured starters down the list). Lead RB (season rushing-yards leader) = 1.0. Top three season receiving-yards leaders = 1.0, 0.75 and 0.5. Depth-chart starting offensive linemen = 0.5 each. Top defenders (top two in tackles or the sacks leader) = 0.75; other depth-chart defensive starters = 0.5. Backups = 0. Cap 8.0 per team. Offensive losses lower the team's expected points; defensive losses raise the opponent's expected points.
+- **NBA (nba-v2 -> nba-v3):** each unavailable player's penalty = (minutes per game / 34) x (1.4 + points per game / 16), using ESPN season averages, kept between 0.25 and 4.0. Players with fewer than 3 games this season are ignored, since the ratings already reflect the team without them. A typical star comes out around 2.5-3.5 and a rotation player around 0.5-1.5. Cap 8.0 per team. The penalty is split evenly between the team's offense and its defense, so it moves the margin but not the total.
+- **CFB (cfb-v1 -> cfb-v2):** applied only when ESPN lists a college football injury dated within the last 21 days. QB = 5.0, any other player = 0.5, cap 6.0 per team. On 2026-12-31 ESPN's college football injury data held only four entries from 2020-2022, so no adjustment applies today. The USC cornerbacks reported out for USC @ Ole Miss are not in ESPN's data.
+- **CBB:** no change and no version bump. ESPN's men's college basketball injuries feed and team injury lists returned no entries on 2026-12-31, so `update_cbb.py` carries a note explaining the no-op.
+- **Caveat:** long-term absences (for example a QB on IR for weeks) may already be partly reflected in ratings or, for NFL and CFB, in the hardcoded ratings only loosely. Week 18 NFL teams may also rest starters.
+- **Tests:** `tests/test_injuries.py` covers status weights, switches, NFL roles and cap, NBA ranges and cap, CFB weights, stale entries, point shifts, notes and fail-open loading.
+
+## 2026-12-31
+
 ### fix: keep the NFL TD per-game cap across runs and link the record page
 - The limit of 3 anytime TD plays per game now counts picks already logged for that game, so repeated updates cannot add more than 3. Plays already logged stay visible on the board. The record page links to the NFL anytime TD board and lists NFL-TD in its sport breakdown.
 

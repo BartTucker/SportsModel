@@ -140,6 +140,11 @@ ALIASES = {_norm_team(a): k for a, k in ALIASES.items()}
 MASCOT_VARIANTS = {"NC State": ("wolfpack", "wolf pack"), "Minnesota": ("golden gophers",),
                    "Tennessee": ("volunteers", "vols")}
 
+# Small ESPN injury penalty (injuries.py), applied only when ESPN lists recent
+# college football injuries. Loaded once per run in build_recs; empty means no
+# adjustment. Turn off with CFB_INJURY_ADJ=0.
+INJURY_ADJ = {}
+
 def match_team(name: str):
     """Match a whole school name or alias, optionally followed by its own mascot."""
     n = _norm_team(name)
@@ -176,7 +181,14 @@ def project(home_key, away_key, home_edge=None):
     away_pts = (ao + hd) / 2
     margin = (home_pts - away_pts) + (HOME if home_edge is None else home_edge)
     total = home_pts + away_pts
-    return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
+    proj = {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
+    if INJURY_ADJ:
+        try:
+            import injuries
+            proj = injuries.apply_adjustments(proj, home_key, away_key, INJURY_ADJ)
+        except Exception as e:
+            print(f"Warning: CFB injury adjustment not applied ({type(e).__name__})")
+    return proj
 
 def fetch_odds():
     base = "https://api.sharpapi.io/api/v1/odds?league=ncaaf&market=point_spread,total_points,moneyline&is_main_line=true&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
@@ -250,6 +262,13 @@ def fetch_odds():
     return all_rows
 
 def build_recs(rows):
+    global INJURY_ADJ
+    try:
+        import injuries
+        INJURY_ADJ = injuries.load_cfb_adjustments(match_team)
+    except Exception as e:
+        print(f"Warning: CFB injury adjustment skipped ({type(e).__name__})")
+        INJURY_ADJ = {}
     rows = filter_scheduled(rows, "cfb", match_team)
     events = defaultdict(lambda: defaultdict(dict))
 
@@ -378,6 +397,12 @@ def build_recs(rows):
         home_edge = home_edge_for({r["market"]: {0: r}}, home_full, away_full, "cfb", match_team)
         if r["market"] != "Moneyline":
             r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key, home_edge=home_edge), RATINGS, home_edge, "home field")
+        if INJURY_ADJ:
+            try:
+                import injuries
+                injuries.append_note(r, injuries.injury_note(home_key, away_key, INJURY_ADJ))
+            except Exception as e:
+                print(f"Warning: CFB injury note skipped ({type(e).__name__})")
     recs = mark_correlated(recs, match_team)
 
     # Sportsbooks may use different spellings for the same teams. Show only
@@ -498,6 +523,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("cfb", "cfb-v1", recs)
+    save_picks("cfb", "cfb-v2", recs)
     from close_lines import update_closing
     update_closing("cfb", rows)

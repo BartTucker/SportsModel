@@ -57,7 +57,10 @@ ALIASES = {
 }
 
 HOME_COURT = 2.8
-MODEL_VERSION = "nba-v2"
+MODEL_VERSION = "nba-v3"  # nba-v3: small ESPN injury penalty (injuries.py)
+
+# Loaded once per run in build_recs; empty means no adjustment. Turn off with NBA_INJURY_ADJ=0.
+INJURY_ADJ = {}
 
 
 def _load_ratings(path="nba/ratings.json"):
@@ -100,7 +103,14 @@ def project(home_key, away_key):
     away_pts = poss * ((ao + hd) / 2) / 100
     margin = (home_pts - away_pts) + HOME_COURT
     total = home_pts + away_pts
-    return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
+    proj = {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
+    if INJURY_ADJ:
+        try:
+            import injuries
+            proj = injuries.apply_adjustments(proj, home_key, away_key, INJURY_ADJ)
+        except Exception as e:
+            print(f"Warning: NBA injury adjustment not applied ({type(e).__name__})")
+    return proj
 
 def fetch_odds():
     base = "https://api.sharpapi.io/api/v1/odds?league=nba&market=point_spread,total_points,moneyline&is_main_line=true&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
@@ -157,6 +167,13 @@ def fetch_odds():
     return all_rows
 
 def build_recs(rows):
+    global INJURY_ADJ
+    try:
+        import injuries
+        INJURY_ADJ = injuries.load_nba_adjustments(match_team)
+    except Exception as e:
+        print(f"Warning: NBA injury adjustment skipped ({type(e).__name__})")
+        INJURY_ADJ = {}
     rows = filter_scheduled(rows, "nba")
     events = defaultdict(lambda: defaultdict(dict))
     for r in rows:
@@ -277,6 +294,12 @@ def build_recs(rows):
         home_key, away_key = match_team(home_full), match_team(away_full)
         if r["market"] != "Moneyline":
             r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME_COURT, "home court")
+        if INJURY_ADJ:
+            try:
+                import injuries
+                injuries.append_note(r, injuries.injury_note(home_key, away_key, INJURY_ADJ))
+            except Exception as e:
+                print(f"Warning: NBA injury note skipped ({type(e).__name__})")
     recs = mark_correlated(recs)
 
     recs.sort(key=lambda x: -x["edge"])

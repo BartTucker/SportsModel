@@ -234,6 +234,11 @@ def _price_game(p, fallback):
 
 
 def build_recs(rows):
+    # Injury adjustment: intentionally a no-op for CBB. ESPN's free men's college
+    # basketball injuries feed (site/v2/sports/basketball/mens-college-basketball/injuries
+    # and the core API team injuries) returned no entries on 2026-12-31, so there is
+    # no reliable free source to penalize missing players. Revisit if ESPN starts
+    # publishing college basketball injuries.
     rows = filter_scheduled(rows, "cbb")
     events = defaultdict(lambda: defaultdict(dict))
     group_names = {}

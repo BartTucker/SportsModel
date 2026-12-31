@@ -50,6 +50,10 @@ ALIASES = {
 
 HOME = 2.5
 
+# Small ESPN injury penalty (injuries.py). Loaded once per run in build_recs;
+# empty means no adjustment. Turn off with NFL_INJURY_ADJ=0.
+INJURY_ADJ = {}
+
 def match_team(name: str):
     n = name.lower()
     for a, k in ALIASES.items():
@@ -69,7 +73,14 @@ def project(home_key, away_key):
     away_pts = (ao + hd) / 2
     margin = (home_pts - away_pts) + HOME
     total = home_pts + away_pts
-    return {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
+    proj = {"exp_margin": round(margin, 1), "exp_total": round(total, 1)}
+    if INJURY_ADJ:
+        try:
+            import injuries
+            proj = injuries.apply_adjustments(proj, home_key, away_key, INJURY_ADJ)
+        except Exception as e:
+            print(f"Warning: NFL injury adjustment not applied ({type(e).__name__})")
+    return proj
 
 def fetch_odds():
     base = "https://api.sharpapi.io/api/v1/odds?league=nfl&market=point_spread,total_points,moneyline&is_main_line=true&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
@@ -126,6 +137,13 @@ def fetch_odds():
     return all_rows
 
 def build_recs(rows):
+    global INJURY_ADJ
+    try:
+        import injuries
+        INJURY_ADJ = injuries.load_nfl_adjustments(match_team)
+    except Exception as e:
+        print(f"Warning: NFL injury adjustment skipped ({type(e).__name__})")
+        INJURY_ADJ = {}
     rows = filter_scheduled(rows, "nfl")
     events = defaultdict(lambda: defaultdict(dict))
     for r in rows:
@@ -245,6 +263,12 @@ def build_recs(rows):
         home_key, away_key = match_team(home_full), match_team(away_full)
         if r["market"] != "Moneyline":
             r["why"] = explain_pick(r, home_key, away_key, project(home_key, away_key), RATINGS, HOME, "home field")
+        if INJURY_ADJ:
+            try:
+                import injuries
+                injuries.append_note(r, injuries.injury_note(home_key, away_key, INJURY_ADJ))
+            except Exception as e:
+                print(f"Warning: NFL injury note skipped ({type(e).__name__})")
     recs = mark_correlated(recs)
 
     recs.sort(key=lambda x: -x["edge"])
@@ -341,6 +365,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("nfl", "nfl-v1", recs)
+    save_picks("nfl", "nfl-v2", recs)
     from close_lines import update_closing
     update_closing("nfl", rows)
