@@ -198,10 +198,17 @@ def save_picks(league, model_version, recs):
 REVIEW_LIMITS = {"Total": 15.0, "Spread": 10.0, "Moneyline": 15.0}  # Moneyline: percentage points
 # NBA player props (props-v0): edge in probability percentage points.
 REVIEW_LIMITS.update({"Points": 15.0, "Rebounds": 15.0, "Assists": 15.0})
+# NHL (nhl-v0): all three markets are in probability percentage points.
+REVIEW_LIMITS_BY_LEAGUE = {"nhl": {"Spread": 15.0, "Total": 15.0, "Moneyline": 15.0}}
 
 
-def needs_review(r):
-    limit = REVIEW_LIMITS.get(r.get("market"))
+def review_limit_for(r, league=None):
+    lg = (league or r.get("league") or "").strip().lower()
+    return REVIEW_LIMITS_BY_LEAGUE.get(lg, REVIEW_LIMITS).get(r.get("market"))
+
+
+def needs_review(r, league=None):
+    limit = review_limit_for(r, league=league)
     try:
         edge = float(r.get("edge"))
     except (TypeError, ValueError):
@@ -215,7 +222,7 @@ def split_review(recs):
     review = [r for r in recs if needs_review(r)]
     for r in review:
         print(f"REVIEW: {r['game']} | {r['market']} | {r['pick']} | edge {r['edge']} "
-              f"exceeds {REVIEW_LIMITS[r['market']]:g} pts; not logged")
+              f"exceeds {review_limit_for(r):g} pts; not logged")
     return green, review
 
 
@@ -224,6 +231,7 @@ def split_review(recs):
 GRADE_CUTOFFS = {
     "cbb": {"Spread": 2.0, "Total": 3.0},
     "nba": {"Spread": 2.0, "Total": 3.0},
+    "nhl": {"Spread": 4.0, "Total": 4.0},
     "nfl": {"Spread": 1.5, "Total": 2.5},
     "cfb": {"Spread": 2.0, "Total": 3.0},
     "tennis": {},
@@ -269,7 +277,7 @@ def grade_for(market, league, edge, model_version=None):
         return ""
     if not cutoff or not (float("-inf") < value < float("inf")):
         return ""
-    if needs_review({"market": market, "edge": value}):
+    if needs_review({"market": market, "edge": value, "league": league}):
         return "review"
     ratio = value / cutoff
     grade = ""
