@@ -23,6 +23,7 @@ Each team adjustment is a dict:
 """
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 import re
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -149,6 +150,7 @@ def parse_injuries(data, match_team, max_age_days=None, now=None):
                 "status": str(item.get("status") or ""),
                 "weight": w,
                 "team_id": str(team_entry.get("id") or ((ath.get("team") or {}).get("id") or "")),
+                "athlete_team_id": str((ath.get("team") or {}).get("id") or ""),
             })
     return out
 
@@ -173,6 +175,111 @@ def _adjustment(players, cap):
         "players": [(p[0], p[1], round(p[2], 2), p[3]) for p in scaled],
         "capped": capped,
     }
+
+
+# ---------------------------------------------------------------- recent participation
+
+NFL_RECENT_GAMES = 2
+NBA_RECENT_GAMES = 3
+
+
+def _completed_games(schedule, now=None):
+    now = now or datetime.now(timezone.utc)
+    games = {}
+    for e in (schedule or {}).get("events") or []:
+        comp = (e.get("competitions") or [{}])[0]
+        st = (comp.get("status") or e.get("status") or {}).get("type") or {}
+        if st.get("completed") is not True or not e.get("id"):
+            continue
+        season_type = (e.get("seasonType") or {}).get("type")
+        if season_type is not None and int(season_type) not in (2, 3):
+            continue  # ignore preseason
+        date = datetime.fromisoformat(str(e.get("date") or "").replace("Z", "+00:00"))
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=timezone.utc)
+        if date <= now:
+            games[str(e["id"])] = (date, str(e["id"]))
+    return [gid for _, gid in sorted(games.values())]
+
+
+def game_participants(roster):
+    """Players who took part in one game. ESPN game rosters include offensive
+    linemen, who usually do not appear in box-score statistics."""
+    entries = (roster or {}).get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("empty game roster")
+    return {str(e["playerId"]) for e in entries
+            if e.get("playerId") and e.get("didNotPlay") is False}
+
+
+def recent_participants(sport, tid, count):
+    path, core = {
+        "nfl": ("football/nfl", "football/leagues/nfl"),
+        "nba": ("basketball/nba", "basketball/leagues/nba"),
+    }[sport]
+    base = f"https://site.api.espn.com/apis/site/v2/sports/{path}/teams/{tid}/schedule"
+    schedule = espn_json(base)
+    returned_team = str((schedule.get("team") or {}).get("id") or "")
+    if returned_team and returned_team != str(tid):
+        raise ValueError("schedule belongs to a different team")
+    games = _completed_games(schedule)
+    season = schedule.get("season") or {}
+    if len(games) < count and season.get("type") == 3 and season.get("year"):
+        regular = espn_json(f"{base}?season={season['year']}&seasontype=2")
+        games = _completed_games({"events": (regular.get("events") or []) + (schedule.get("events") or [])})
+    played = set()
+    for gid in games[-count:]:
+        roster = espn_json(
+            f"https://sports.core.api.espn.com/v2/sports/{core}/events/{gid}/competitions/{gid}/competitors/{tid}/roster")
+        played |= game_participants(roster)
+    return played
+
+
+def current_roster_ids(sport, tid):
+    path = {"nfl": "football/nfl", "nba": "basketball/nba"}[sport]
+    roster = espn_json(f"https://site.api.espn.com/apis/site/v2/sports/{path}/teams/{tid}/roster")
+    returned_team = str((roster.get("team") or {}).get("id") or "")
+    if returned_team and returned_team != str(tid):
+        raise ValueError("roster belongs to a different team")
+    ids = set()
+    for a in roster.get("athletes") or []:
+        members = a.get("items") if "items" in a else [a]
+        for member in members or []:
+            if member.get("id"):
+                ids.add(str(member["id"]))
+    if not ids:
+        raise ValueError("empty current team roster")
+    return ids
+
+
+def recent_team_players(sport, key, tid, players):
+    """Keep current team members who played in at least one of the team's last
+    N completed games. If participation cannot be confirmed, apply no penalty."""
+    if not players:
+        return []
+    label = sport.upper()
+    count = NFL_RECENT_GAMES if sport == "nfl" else NBA_RECENT_GAMES
+    try:
+        if not tid:
+            raise ValueError("missing team id")
+        members = current_roster_ids(sport, tid)
+        played = recent_participants(sport, tid, count)
+    except Exception as e:
+        print(f"Warning: {label} recent participation unavailable for {key} ({type(e).__name__}); no injury adjustment for this team")
+        return []
+    kept = []
+    for player in players:
+        pid = str(player.get("id") or "")
+        listed = str(player.get("team_id") or "")
+        own = str(player.get("athlete_team_id") or "")
+        if (not pid or pid not in members or (listed and listed != str(tid))
+                or (own and own != str(tid))):
+            print(f"{label} injury skipped: {key} {player['name']} is not confirmed on this team's roster")
+        elif pid not in played:
+            print(f"{label} injury skipped: {key} {player['name']} missed the team's last {count} games")
+        else:
+            kept.append(player)
+    return kept
 
 
 # ---------------------------------------------------------------- NFL
@@ -279,9 +386,9 @@ def load_nfl_adjustments(match_team, season=2026):
                    for t in teams["sports"][0]["leagues"][0]["teams"] if match_team(t["team"]["displayName"])}
         except Exception:
             ids = {}
-        out = {}
-        for key, players in unavailable.items():
-            tid = ids.get(key) or next((p["team_id"] for p in players if p.get("team_id")), "")
+        def one_team(item):
+            key, players = item
+            tid = str(ids.get(key) or next((p["team_id"] for p in players if p.get("team_id")), ""))
             depth, leaders = {}, {}
             if tid:
                 try:
@@ -292,10 +399,17 @@ def load_nfl_adjustments(match_team, season=2026):
                     leaders = espn_json(f"https://sports.core.api.espn.com/v2/sports/football/leagues/nfl/seasons/{season}/types/2/teams/{tid}/leaders")
                 except Exception as e:
                     print(f"Note: NFL leaders unavailable for {key} ({type(e).__name__})")
-            adj = nfl_team_adjustment(players, nfl_roles(depth, leaders))
-            if adj:
-                out[key] = adj
-                print(f"NFL injury adj: {key} -{adj['penalty']:.1f} ({_players_text(adj)})")
+            roles = nfl_roles(depth, leaders)
+            candidates = [p for p in players if nfl_player_value(p, roles)[0] * p.get("weight", 1.0) > 0]
+            recent = recent_team_players("nfl", key, tid, candidates)
+            return key, nfl_team_adjustment(recent, roles)
+
+        out = {}
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for key, adj in pool.map(one_team, unavailable.items()):
+                if adj:
+                    out[key] = adj
+                    print(f"NFL injury adj: {key} -{adj['penalty']:.1f} ({_players_text(adj)})")
         return out
     except Exception as e:
         print(f"Warning: NFL injury adjustment skipped ({type(e).__name__}: {e})")
@@ -379,12 +493,20 @@ def load_nba_adjustments(match_team, season=None):
         if not unavailable:
             return {}
         stats = _nba_stats(season)
+        def one_team(item):
+            key, players = item
+            candidates = [p for p in players if p.get("id") in stats
+                          and nba_player_value(*stats[p["id"]]) * p.get("weight", 1.0) > 0]
+            tid = next((p.get("team_id") for p in candidates if p.get("team_id")), "")
+            recent = recent_team_players("nba", key, tid, candidates)
+            return key, nba_team_adjustment(recent, stats)
+
         out = {}
-        for key, players in unavailable.items():
-            adj = nba_team_adjustment(players, stats)
-            if adj:
-                out[key] = adj
-                print(f"NBA injury adj: {key} -{adj['penalty']:.1f} ({_players_text(adj)})")
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for key, adj in pool.map(one_team, unavailable.items()):
+                if adj:
+                    out[key] = adj
+                    print(f"NBA injury adj: {key} -{adj['penalty']:.1f} ({_players_text(adj)})")
         return out
     except Exception as e:
         print(f"Warning: NBA injury adjustment skipped ({type(e).__name__}: {e})")

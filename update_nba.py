@@ -57,7 +57,7 @@ ALIASES = {
 }
 
 HOME_COURT = 2.8
-MODEL_VERSION = "nba-v3"  # nba-v3: small ESPN injury penalty (injuries.py)
+MODEL_VERSION = "nba-v4"  # nba-v4: injury penalty only for players who played recently
 
 # Loaded once per run in build_recs; empty means no adjustment. Turn off with NBA_INJURY_ADJ=0.
 INJURY_ADJ = {}

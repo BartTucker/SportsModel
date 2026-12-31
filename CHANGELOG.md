@@ -2,6 +2,14 @@
 
 ## 2026-12-31
 
+### fix: apply injury penalties only to players who played recently (nfl-v3, nba-v4)
+- **NFL:** a penalty now applies to any position, including quarterbacks, only if the player played for that team in at least one of its last 2 completed games. **NBA:** the player must have played in at least one of the team's last 3 completed games. Older absences get no penalty.
+- **Data:** ESPN's free team schedule and per-game rosters, which include offensive linemen. The player must also be on the team's current ESPN roster. If roster or participation data cannot be loaded, that team gets no injury adjustment.
+- **Weights:** unchanged, including 6.0 for a starting NFL quarterback who played recently and is now out. Caps remain 8.0 per team for NFL and NBA.
+- **Previous picks:** the first board update with this fix flags all nfl-v2 and nba-v3 picks as bad_ratings before logging new picks, changing only the flag field and preserving CRLF. They are excluded from the record. Qualifying plays are logged again as nfl-v3 or nba-v4.
+
+## 2026-12-31
+
 ### feat: small ESPN injury penalties for NFL, NBA and CFB; CBB left unchanged
 - **Shared helper:** new `injuries.py` reads ESPN's free public injuries feed (the same source the NHL, NFL TD and NBA props scripts use). Only Out, Injured Reserve and Suspended count at full weight; Doubtful counts at half weight; Questionable, Day-To-Day and Active are ignored. Each sport has a switch: set `NFL_INJURY_ADJ=0`, `NBA_INJURY_ADJ=0` or `CFB_INJURY_ADJ=0` to turn it off. Any ESPN or parsing error means no adjustment, so board updates keep working. Applied penalties show in the board reasoning line as "Injury adj: Team -3.0 (QB X out 6.0)". No new SharpAPI requests.
 - **NFL (nfl-v1 -> nfl-v2):** starting QB out = 6.0 points of team margin. The starting QB is the depth-chart QB1 or the team's season passing-yards leader (ESPN depth charts drop injured starters down the list). Lead RB (season rushing-yards leader) = 1.0. Top three season receiving-yards leaders = 1.0, 0.75 and 0.5. Depth-chart starting offensive linemen = 0.5 each. Top defenders (top two in tackles or the sacks leader) = 0.75; other depth-chart defensive starters = 0.5. Backups = 0. Cap 8.0 per team. Offensive losses lower the team's expected points; defensive losses raise the opponent's expected points.

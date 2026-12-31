@@ -365,6 +365,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("nfl", "nfl-v2", recs)
+    save_picks("nfl", "nfl-v3", recs)
     from close_lines import update_closing
     update_closing("nfl", rows)

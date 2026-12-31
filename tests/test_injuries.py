@@ -188,8 +188,8 @@ class ModelIntegrationTests(unittest.TestCase):
 
     def test_versions(self):
         import update_nba
-        self.assertEqual(update_nba.MODEL_VERSION, "nba-v3")
-        self.assertIn('save_picks("nfl", "nfl-v2", recs)', (ROOT / "update_nfl.py").read_text())
+        self.assertEqual(update_nba.MODEL_VERSION, "nba-v4")
+        self.assertIn('save_picks("nfl", "nfl-v3", recs)', (ROOT / "update_nfl.py").read_text())
         self.assertIn('save_picks("cfb", "cfb-v2", recs)', (ROOT / "update_cfb.py").read_text())
 
 

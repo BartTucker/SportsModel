@@ -123,8 +123,48 @@ def write_rows(rows):
             writer.writerow({h: row.get(h, "") for h in HEADERS})
 
 
+def flag_retired_injury_picks():
+    """Flag nfl-v2 and nba-v3 picks before deduplication, changing only flag bytes."""
+    if not PICKS_FILE.exists():
+        return 0
+    data = PICKS_FILE.read_bytes()
+    lines = data.splitlines(keepends=True)
+    if not lines:
+        return 0
+    header = lines[0].rstrip(b"\r\n").decode("utf-8").split(",")
+    if "model_version" not in header or "flag" not in header:
+        return 0
+    vi, fi = header.index("model_version"), header.index("flag")
+    count = 0
+    for i, line in enumerate(lines[1:], 1):
+        ending = b"\r\n" if line.endswith(b"\r\n") else (b"\n" if line.endswith(b"\n") else b"")
+        body = line[:-len(ending)] if ending else line
+        # Locate field boundaries while respecting quoted CSV fields.
+        bounds = [0]
+        quoted = False
+        for j, ch in enumerate(body):
+            if ch == 34:
+                quoted = not quoted
+            elif ch == 44 and not quoted:
+                bounds.append(j + 1)
+        bounds.append(len(body) + 1)
+        if len(bounds) - 1 != len(header):
+            continue
+        version = body[bounds[vi]:bounds[vi + 1] - 1]
+        flag = body[bounds[fi]:bounds[fi + 1] - 1]
+        if version in (b"nfl-v2", b"nba-v3") and not flag:
+            pos = bounds[fi]
+            lines[i] = body[:pos] + b"bad_ratings" + body[pos:] + ending
+            count += 1
+    if count:
+        PICKS_FILE.write_bytes(b"".join(lines))
+        print(f"Flagged {count} nfl-v2/nba-v3 picks as bad_ratings")
+    return count
+
+
 def save_picks(league, model_version, recs):
     PICKS_FILE.parent.mkdir(exist_ok=True)
+    flag_retired_injury_picks()
     rows = read_rows()
     existing = set()
     used_ids = {row.get("pick_id", "") for row in rows}
