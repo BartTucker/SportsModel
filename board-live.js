@@ -233,9 +233,25 @@
     if (/Model makes this a pick'?em/i.test(note)) out.homeMargin = 0;
     m = note.match(/Model fair ~([+-]?\d+(?:\.\d+)?)/);
     if (m && out.homeMargin === undefined) out.homeMargin = -Number(m[1]); // fair is the home spread
-    m = note.match(/Model total (\d+(?:\.\d+)?)/);
+    // NHL notes: "Model projects Capitals 3.46 – Jackets 2.98 reg goals (exp final total 6.66)." (away first).
+    m = note.match(/Model projects (.+?) (\d+(?:\.\d+)?)\s*[–-]\s*(.+?) (\d+(?:\.\d+)?) reg goals/);
+    if (m && g) {
+      const first = Number(m[2]), second = Number(m[4]);
+      if (teamMatches(m[1], [g.away]) || teamMatches(m[3], [g.home])) out.homeMargin = second - first;
+      else if (teamMatches(m[1], [g.home])) out.homeMargin = first - second;
+    }
+    m = note.match(/Model total (\d+(?:\.\d+)?)/) || note.match(/exp final total (\d+(?:\.\d+)?)/);
     if (m) out.total = Number(m[1]);
     m = note.match(/Model gives (.+?) (?:a )?(\d+(?:\.\d+)?)%/);
+    if (!m && g) {
+      // NHL moneyline notes: "Washington Capitals ML: model 56.2% vs market ..."
+      const h = note.match(/ML: model (\d+(?:\.\d+)?)%/);
+      if (h) {
+        const side = sideOf('Moneyline', row.pick);
+        const p = Number(h[1]) / 100;
+        out.winPct = {team: side, p};
+      }
+    }
     if (m) out.winPct = {team: m[1], p: Number(m[2]) / 100};
     m = note.match(/Projection (\d+(?:\.\d+)?) vs line/);
     if (m) out.prop = Number(m[1]);

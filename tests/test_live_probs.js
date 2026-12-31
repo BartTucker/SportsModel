@@ -95,3 +95,13 @@ test('pregame projections parsed from notes', () => {
   near(p.prop, 32.7);
   near(p.projMinutes, 32.9);
 });
+
+test('NHL pregame projections parsed from notes', () => {
+  let p = L.parseProjection({game: 'Washington Capitals @ Columbus Blue Jackets', market: 'Moneyline', pick: 'Washington Capitals ML', note: 'Model projects Capitals 3.46 – Jackets 2.98 reg goals (exp final total 6.66). Washington Capitals ML: model 56.2% vs market 50.3% no-vig.'});
+  near(p.homeMargin, -0.48);
+  near(p.total, 6.66);
+  near(p.winPct.p, 0.562);
+  p = L.parseProjection({game: 'Montreal Canadiens @ Tampa Bay Lightning', market: 'Total', pick: 'Over 5.5', note: 'Model projects Canadiens 2.77 – Lightning 2.92 reg goals (exp final total 5.93). Over 5.5: model 52.4% vs market.'});
+  near(p.homeMargin, 0.15);
+  near(p.total, 5.93);
+});

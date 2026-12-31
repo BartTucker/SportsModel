@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-31
+
+### fix: read NHL pregame projections in the live plays tracker
+- **What changed:** `board-live.js` now reads the NHL note format ("Model projects Capitals 3.46 – Jackets 2.98 reg goals (exp final total 6.66)" and "ML: model 56.2%") so live NHL moneylines, puck lines and totals use the model's pregame goal projections. The NHL board, generated after the live tracker landed, already loads `board-live.js` through `final_section.py`.
+- **Tests:** tests/test_live_probs.js adds an NHL note-parsing case (10 tests).
+
 ## 2026-12-30
 
 ### feat: NHL model and board (nhl-v0)
