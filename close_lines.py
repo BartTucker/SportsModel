@@ -132,6 +132,27 @@ def _spread_side(r, pick, side):
     return len(matches) == 1 and matches[0] == wanted
 
 
+_CLOSING_NOW = None
+
+def _is_live_flag(value):
+    return value is True or value == 1 or (isinstance(value, str) and value.strip().lower() in ("true", "1", "yes"))
+
+
+def _pregame_odds_row(r, now):
+    """True only for odds that are not live and whose event has not started."""
+    if _is_live_flag(r.get("is_live")):
+        return False
+    start = _parse_time(r.get("event_start_time"))
+    if start is not None and now is not None and start <= now:
+        return False
+    return True
+
+
+def _unusable_ml_price(value):
+    """Placeholder or off-board American prices such as -10000 are not a close."""
+    n = _num(value)
+    return n is not None and abs(n) >= 5000
+
 def _find_price(rows, pick):
     """Current main line/odds for this pick's side, preferring the pick's book."""
     mts = MARKET_TYPE_ALIASES.get(pick.get("market"), ())
@@ -140,7 +161,7 @@ def _find_price(rows, pick):
     best = None
     fallback = None
     for r in _game_rows(rows, pick.get("game", "")):
-        if not r.get("is_main_line") or r.get("is_live"):
+        if not r.get("is_main_line") or not _pregame_odds_row(r, _CLOSING_NOW):
             continue
         if r.get("market_type") not in mts or r.get("line") is None:
             continue
@@ -186,7 +207,7 @@ def _fetch_event_odds(event_id, market, league=None):
                 r for r in data.get("data", [])
                 if str(r.get("event_id") or "") == str(event_id)
                 and (r.get("sportsbook") or "").lower() in ("draftkings", "fanduel")
-                and not r.get("is_live")
+                and _pregame_odds_row(r, _CLOSING_NOW)
             ]
             print(f"Fetched {len(rows)} event odds rows for closing-line snapshot | {event_id} | {market}")
             return rows
@@ -202,7 +223,7 @@ def _fetch_event_odds(event_id, market, league=None):
 
 def _ml_rows(rows, pick):
     game = [r for r in _game_rows(rows, pick.get("game", ""))
-            if r.get("market_type") == "moneyline" and not r.get("is_live")
+            if r.get("market_type") == "moneyline" and _pregame_odds_row(r, _CLOSING_NOW)
             and r.get("is_main_line")
             and (r.get("sportsbook") or "").lower() in ("draftkings", "fanduel")
             and implied_prob(r.get("odds_american")) is not None]
@@ -235,7 +256,7 @@ def _fallback_total(rows, pick):
     if pick.get("league") != "nba" or pick.get("market") != "Total":
         return None
     game = [r for r in _game_rows(rows, pick.get("game", ""))
-            if r.get("market_type") == "total_points" and not r.get("is_live")]
+            if r.get("market_type") == "total_points" and _pregame_odds_row(r, _CLOSING_NOW)]
     if any(r.get("is_main_line") for r in game):
         return None
     side = side_of("Total", pick.get("pick", "")).lower()
@@ -286,6 +307,8 @@ def update_closing(league, rows, now=None):
     if not PICKS_FILE.exists():
         return
     now = now or _now()
+    global _CLOSING_NOW
+    _CLOSING_NOW = now
     picks = read_rows()
     changed = False
     event_cache = {}
@@ -306,13 +329,20 @@ def update_closing(league, rows, now=None):
 
         start = _parse_time(p.get("event_start_time"))
         if start is not None and now >= start:
-            if p.get("snap_line") not in (None, ""):
+            snap_at = _parse_time(p.get("snap_captured_at"))
+            snap_before_start = snap_at is None or snap_at < start
+            bad_ml = p.get("market") == "Moneyline" and (
+                _unusable_ml_price(p.get("snap_line")) or _unusable_ml_price(p.get("snap_odds"))
+            )
+            if p.get("snap_line") not in (None, "") and snap_before_start and not bad_ml:
                 p["close_line"] = p["snap_line"]
                 p["close_odds"] = p.get("snap_odds", "")
                 p["close_captured_at"] = p.get("snap_captured_at", "")
                 p["close_book"] = p.get("snap_book") or p.get("book", "")
                 p["clv"] = compute_clv(p)
                 changed = True
+            elif bad_ml:
+                print(f"Skipped unusable tennis/moneyline close {league} | {p.get('game')} | {p.get('pick')} | snap {p.get('snap_line')} / {p.get('snap_odds')}")
             continue
 
         if p.get("market") == "Moneyline":
@@ -327,6 +357,9 @@ def update_closing(league, rows, now=None):
                 print(f"No snapshot {league} | {p.get('game')} | {p.get('pick')} | book={p.get('book')} | moneyline")
                 continue
             picked, other = found
+            if _unusable_ml_price(picked.get("odds_american")) or (other is not None and _unusable_ml_price(other.get("odds_american"))):
+                print(f"Skipped unusable moneyline snapshot {league} | {p.get('game')} | {p.get('pick')}")
+                continue
             p["snap_line"] = _fmt(picked["odds_american"])
             p["snap_odds"] = "" if other is None else _fmt(other["odds_american"])
             p["snap_captured_at"] = _stamp(now)
