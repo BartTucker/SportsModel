@@ -1,0 +1,310 @@
+{
+  "built_at": "2026-12-31T04:11:32Z",
+  "source": "ESPN NHL regular-season scoreboards",
+  "games": 631,
+  "regress_games": 25.0,
+  "league_avg_goals": 3.0598,
+  "home_edge": 0.1069,
+  "raw_home_edge": 0.1069,
+  "ot_home_prob": 0.5391,
+  "reg_tie_rate": 0.2281,
+  "en_score": 0.18,
+  "en_tie": 0.2,
+  "calibration": {
+    "ml_games": 8,
+    "ml_slope": 1.033,
+    "ml_mae_pp": 2.42,
+    "total_games": 8,
+    "avg_total_diff": 0.015
+  },
+  "teams": {
+    "Anaheim Ducks": {
+      "id": "25",
+      "abbreviation": "ANA",
+      "name": "Ducks",
+      "location": "Anaheim",
+      "gf": 3.3383,
+      "ga": 3.3782,
+      "gp": 41
+    },
+    "Boston Bruins": {
+      "id": "1",
+      "abbreviation": "BOS",
+      "name": "Bruins",
+      "location": "Boston",
+      "gf": 3.1707,
+      "ga": 3.1322,
+      "gp": 39
+    },
+    "Buffalo Sabres": {
+      "id": "2",
+      "abbreviation": "BUF",
+      "name": "Sabres",
+      "location": "Buffalo",
+      "gf": 3.0899,
+      "ga": 3.1277,
+      "gp": 40
+    },
+    "Calgary Flames": {
+      "id": "3",
+      "abbreviation": "CGY",
+      "name": "Flames",
+      "location": "Calgary",
+      "gf": 2.6878,
+      "ga": 3.2491,
+      "gp": 40
+    },
+    "Carolina Hurricanes": {
+      "id": "7",
+      "abbreviation": "CAR",
+      "name": "Hurricanes",
+      "location": "Carolina",
+      "gf": 3.7306,
+      "ga": 2.5526,
+      "gp": 38
+    },
+    "Chicago Blackhawks": {
+      "id": "4",
+      "abbreviation": "CHI",
+      "name": "Blackhawks",
+      "location": "Chicago",
+      "gf": 2.7064,
+      "ga": 3.4432,
+      "gp": 37
+    },
+    "Colorado Avalanche": {
+      "id": "17",
+      "abbreviation": "COL",
+      "name": "Avalanche",
+      "location": "Colorado",
+      "gf": 3.4103,
+      "ga": 2.8562,
+      "gp": 37
+    },
+    "Columbus Blue Jackets": {
+      "id": "29",
+      "abbreviation": "CBJ",
+      "name": "Blue Jackets",
+      "location": "Columbus",
+      "gf": 2.835,
+      "ga": 3.1736,
+      "gp": 39
+    },
+    "Dallas Stars": {
+      "id": "9",
+      "abbreviation": "DAL",
+      "name": "Stars",
+      "location": "Dallas",
+      "gf": 2.9345,
+      "ga": 2.8369,
+      "gp": 38
+    },
+    "Detroit Red Wings": {
+      "id": "5",
+      "abbreviation": "DET",
+      "name": "Red Wings",
+      "location": "Detroit",
+      "gf": 2.8438,
+      "ga": 3.0303,
+      "gp": 40
+    },
+    "Edmonton Oilers": {
+      "id": "6",
+      "abbreviation": "EDM",
+      "name": "Oilers",
+      "location": "Edmonton",
+      "gf": 3.2295,
+      "ga": 2.7183,
+      "gp": 41
+    },
+    "Florida Panthers": {
+      "id": "26",
+      "abbreviation": "FLA",
+      "name": "Panthers",
+      "location": "Florida",
+      "gf": 3.1999,
+      "ga": 2.9433,
+      "gp": 39
+    },
+    "Los Angeles Kings": {
+      "id": "8",
+      "abbreviation": "LA",
+      "name": "Kings",
+      "location": "Los Angeles",
+      "gf": 2.9877,
+      "ga": 3.046,
+      "gp": 36
+    },
+    "Minnesota Wild": {
+      "id": "30",
+      "abbreviation": "MIN",
+      "name": "Wild",
+      "location": "Minnesota",
+      "gf": 3.2093,
+      "ga": 2.7775,
+      "gp": 41
+    },
+    "Montreal Canadiens": {
+      "id": "10",
+      "abbreviation": "MTL",
+      "name": "Canadiens",
+      "location": "Montreal",
+      "gf": 2.868,
+      "ga": 2.8977,
+      "gp": 40
+    },
+    "Nashville Predators": {
+      "id": "27",
+      "abbreviation": "NSH",
+      "name": "Predators",
+      "location": "Nashville",
+      "gf": 3.0949,
+      "ga": 2.8632,
+      "gp": 40
+    },
+    "New Jersey Devils": {
+      "id": "11",
+      "abbreviation": "NJ",
+      "name": "Devils",
+      "location": "New Jersey",
+      "gf": 3.4249,
+      "ga": 2.9905,
+      "gp": 41
+    },
+    "New York Islanders": {
+      "id": "12",
+      "abbreviation": "NYI",
+      "name": "Islanders",
+      "location": "New York",
+      "gf": 2.907,
+      "ga": 2.8483,
+      "gp": 39
+    },
+    "New York Rangers": {
+      "id": "13",
+      "abbreviation": "NYR",
+      "name": "Rangers",
+      "location": "New York",
+      "gf": 2.9838,
+      "ga": 3.0443,
+      "gp": 39
+    },
+    "Ottawa Senators": {
+      "id": "14",
+      "abbreviation": "OTT",
+      "name": "Senators",
+      "location": "Ottawa",
+      "gf": 3.1029,
+      "ga": 2.7474,
+      "gp": 40
+    },
+    "Philadelphia Flyers": {
+      "id": "15",
+      "abbreviation": "PHI",
+      "name": "Flyers",
+      "location": "Philadelphia",
+      "gf": 2.8487,
+      "ga": 2.9362,
+      "gp": 40
+    },
+    "Pittsburgh Penguins": {
+      "id": "16",
+      "abbreviation": "PIT",
+      "name": "Penguins",
+      "location": "Pittsburgh",
+      "gf": 2.8983,
+      "ga": 3.4115,
+      "gp": 38
+    },
+    "San Jose Sharks": {
+      "id": "18",
+      "abbreviation": "SJ",
+      "name": "Sharks",
+      "location": "San Jose",
+      "gf": 2.8394,
+      "ga": 3.3901,
+      "gp": 43
+    },
+    "Seattle Kraken": {
+      "id": "124292",
+      "abbreviation": "SEA",
+      "name": "Kraken",
+      "location": "Seattle",
+      "gf": 3.1944,
+      "ga": 3.2964,
+      "gp": 37
+    },
+    "St. Louis Blues": {
+      "id": "19",
+      "abbreviation": "STL",
+      "name": "Blues",
+      "location": "St. Louis",
+      "gf": 3.184,
+      "ga": 3.1379,
+      "gp": 41
+    },
+    "Tampa Bay Lightning": {
+      "id": "20",
+      "abbreviation": "TB",
+      "name": "Lightning",
+      "location": "Tampa Bay",
+      "gf": 3.0245,
+      "ga": 3.0172,
+      "gp": 40
+    },
+    "Toronto Maple Leafs": {
+      "id": "21",
+      "abbreviation": "TOR",
+      "name": "Maple Leafs",
+      "location": "Toronto",
+      "gf": 2.9143,
+      "ga": 3.1656,
+      "gp": 39
+    },
+    "Utah Mammoth": {
+      "id": "129764",
+      "abbreviation": "UTAH",
+      "name": "Mammoth",
+      "location": "Utah",
+      "gf": 3.0323,
+      "ga": 3.1353,
+      "gp": 41
+    },
+    "Vancouver Canucks": {
+      "id": "22",
+      "abbreviation": "VAN",
+      "name": "Canucks",
+      "location": "Vancouver",
+      "gf": 2.6596,
+      "ga": 3.6665,
+      "gp": 40
+    },
+    "Vegas Golden Knights": {
+      "id": "37",
+      "abbreviation": "VGK",
+      "name": "Golden Knights",
+      "location": "Vegas",
+      "gf": 3.1872,
+      "ga": 2.9106,
+      "gp": 40
+    },
+    "Washington Capitals": {
+      "id": "23",
+      "abbreviation": "WSH",
+      "name": "Capitals",
+      "location": "Washington",
+      "gf": 3.4011,
+      "ga": 3.153,
+      "gp": 37
+    },
+    "Winnipeg Jets": {
+      "id": "28",
+      "abbreviation": "WPG",
+      "name": "Jets",
+      "location": "Winnipeg",
+      "gf": 2.9812,
+      "ga": 3.0435,
+      "gp": 41
+    }
+  }
+}
