@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: List NFL market names, books and counts
+      - name: Count NFL anytime TD rows by book and selection
         env:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         shell: bash
@@ -27,45 +27,58 @@ jobs:
                   with urllib.request.urlopen(req, timeout=30) as r:
                       return r.status, json.load(r)
               except urllib.error.HTTPError as e:
-                  try:
-                      body = json.load(e)
-                  except Exception:
-                      body = {}
-                  return e.code, body
+                  return e.code, {}
               except Exception as e:
                   return type(e).__name__, {}
-          st, d = get("markets?league=nfl")
-          rows = d.get("data") or []
-          print("markets?league=nfl status", st, "rows", len(rows), "warning", d.get("filter_warning"))
-          for m in rows:
-              mid = str(m.get("id"))
-              books = m.get("sportsbooks")
-              if "touchdown" in (mid + " " + str(m.get("name"))).lower() or "scorer" in (mid + " " + str(m.get("name"))).lower():
-                  print("MARKET", mid, "|", m.get("name"), "| events", m.get("event_count"), "| books", ",".join(books or []) if isinstance(books, list) else books)
-          time.sleep(7)
-          ids = [str(m.get("id")) for m in rows]
-          cands = [c for c in ("anytime_touchdown_scorer", "player_touchdowns", "player_anytime_touchdown", "anytime_td") if c in ids]
-          cands += [i for i in ids if "anytime_touchdown" in i and not i.startswith(("1st", "2nd", "first", "last")) and i not in cands]
-          print("TD candidates:", cands)
-          for mid in cands[:3]:
-              time.sleep(7)
-              st, d = get("odds?league=nfl&market=" + urllib.parse.quote(mid) + "&sportsbook=draftkings,fanduel&limit=200")
-              data = d.get("data") or []
-              print("ODDS", mid, "status", st, "rows", len(data), "pagination", {k: v for k, v in (d.get("pagination") or {}).items() if k != "next_cursor"}, "error", d.get("error"))
+          for mid in ("anytime_touchdown_scorer", "player_touchdowns"):
+              rows = []
+              cursor = None
+              pages = 0
+              for page in range(12):
+                  if page:
+                      time.sleep(7)
+                  q = "odds?league=nfl&market=" + mid + "&sportsbook=draftkings,fanduel&is_live=false&limit=200"
+                  if cursor:
+                      q += "&cursor=" + urllib.parse.quote(str(cursor), safe="")
+                  st, d = get(q)
+                  pages += 1
+                  batch = d.get("data") or []
+                  rows.extend(batch)
+                  pag = d.get("pagination") or {}
+                  if st != 200 or not pag.get("has_more") or not batch:
+                      break
+                  cursor = pag.get("next_cursor")
+                  if not cursor:
+                      print("no cursor; pagination keys", sorted(pag.keys()))
+                      break
+              print("ODDS", mid, "pages", pages, "rows", len(rows), "last status", st)
               c = Counter()
               ev = defaultdict(set)
-              live = Counter()
-              for r in data:
+              prices = defaultdict(list)
+              labels = Counter()
+              for r in rows:
                   b = r.get("sportsbook")
                   s = str(r.get("selection_type"))
-                  c[(b, s, "main" if r.get("is_main_line") else "alt")] += 1
+                  sel = str(r.get("selection") or "")
+                  pn = str(r.get("player_name") or "")
+                  kind = "player" if sel == pn else ("yes" if sel.lower() in ("yes",) else ("no" if sel.lower() == "no" else "other-label"))
+                  k = (b, s, kind, "main" if r.get("is_main_line") else "alt", "line=" + str(r.get("line")))
+                  c[k] += 1
                   ev[b].add(r.get("event_id"))
-                  live[bool(r.get("is_live"))] += 1
+                  if kind != "player":
+                      labels[(b, s, sel[:30] if not pn else sel.replace(pn, "<player>")[:40])] += 1
+                  try:
+                      prices[(b, s)].append(int(r.get("odds_american")))
+                  except Exception:
+                      pass
               for k, v in sorted(c.items(), key=lambda x: str(x)):
-                  print("   book/selection_type/line-kind", k, v)
-              print("   events per book", {b: len(s) for b, s in ev.items()}, "live flags", dict(live))
-              if data:
-                  pass
-                  ex = data[0]
-                  print("   example selection fields:", {k: ex.get(k) for k in ("selection", "selection_type", "player_name", "line", "market_type")})
+                  print("   ", k, v)
+              print("   events per book", {b: len(s) for b, s in ev.items()})
+              print("   non-player labels", dict(labels.most_common(12)))
+              for k, v in sorted(prices.items()):
+                  v = sorted(v)
+                  print("   price range", k, "n", len(v), "min", v[0], "median", v[len(v)//2], "max", v[-1])
+              starts = Counter(str(r.get("event_start_time"))[:10] for r in rows)
+              print("   start dates", dict(starts))
+              time.sleep(7)
           PY
