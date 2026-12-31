@@ -428,6 +428,20 @@ def main():
             "gp": fit["gp"][tid],
         }
 
+    goalies = None
+    try:
+        from nhl_goalies import collect_goalie_stats, season_year
+        goalies = collect_goalie_stats({tid: meta["displayName"] for tid, meta in teams.items()}, season_year(today))
+    except Exception as e:
+        print(f"Warning: NHL goalie stats unavailable ({type(e).__name__})")
+    if goalies:
+        print(f"NHL goalies: {len(goalies['goalies'])} rostered, league sv% {goalies['league_sv']}")
+    elif OUT_FILE.exists():
+        try:
+            goalies = json.loads(OUT_FILE.read_text(encoding="utf-8")).get("goalies")
+        except Exception:
+            goalies = None
+
     payload = {
         "built_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": "ESPN NHL regular-season scoreboards",
@@ -442,6 +456,7 @@ def main():
         "en_tie": EN_TIE,
         "calibration": cal,
         "teams": ratings_by_name,
+        "goalies": goalies,
     }
 
     OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
