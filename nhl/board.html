@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>NHL Plays</title>
+  <style>
+    :root { --bg:#0f1115; --card:#1a1d24; --border:#2a2e38; --text:#e8eaed; --muted:#9aa0a6; --green:#34d399; --amber:#fbbf24; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.4; padding:14px; max-width:640px; margin:0 auto; }
+    header { margin-bottom:16px; }
+    h1 { font-size:1.25rem; font-weight:600; }
+    .meta { color:var(--muted); font-size:0.78rem; margin-top:3px; }
+    .play { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; margin-bottom:12px; display:block; text-decoration:none; color:inherit; }
+    .play:active { opacity:0.85; }
+    .pick { font-size:1.15rem; font-weight:700; color:var(--green); margin-bottom:4px; }
+    .game { font-size:0.9rem; color:var(--muted); margin-bottom:6px; }
+    .details { font-size:0.85rem; }
+    .why { font-size:0.78rem; color:var(--muted); margin-top:6px; overflow-wrap:anywhere; }
+    .grade { display:inline-block; vertical-align:middle; margin-left:6px; padding:1px 7px; border:1px solid var(--border); border-radius:6px; font-size:0.8rem; font-weight:700; line-height:1.3; color:var(--text); white-space:nowrap; }
+    .review .grade { color:var(--amber); }
+    .review { border:1px dashed var(--amber); }
+    .review .pick { color:var(--amber); }
+    .review-title { color:var(--amber); font-size:0.9rem; margin:16px 0 8px; }
+    .empty { text-align:center; color:var(--muted); padding:30px 10px; }
+    footer { margin-top:18px; font-size:0.72rem; color:var(--muted); text-align:center; }
+    a { color:var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NHL – Numbers You Can Bet</h1>
+    <div class="meta">Updated 2026-12-31 04:19 UTC · Tap anywhere on the card to open the book</div>
+    <div class="meta">Grade = size of model edge vs. our 4 pp cutoff, not a guarantee. Starting goalies not modeled · ML slope 1.033.</div>
+  </header>
+  <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a> · <a href="../record.html">Record</a></p>
+<a class="play" href="https://api.sharpapi.io/api/v1/deeplink/251396547592444?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Washington Capitals +1.5 (-260) @draftkings <span class="grade">B-</span></div>
+  <div class="game">Washington Capitals @ Columbus Blue Jackets · Thu Dec 31 · 2:00 PM ET</div>
+  <div class="details">Puck Line · Model edge ~9.5 pp · Puck line · Model 76.4% vs 66.9% no-vig</div>
+  <div class="why">Model projects Capitals 3.46 – Jackets 2.98 reg goals (exp final total 6.66). Washington Capitals +1.5: model 76.4% vs market 66.9% no-vig. Capitals Out: B. Jenner (C) · Jackets Out: D. Voronkov (LW). Starting goalies not modeled.</div>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/90615145490252?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Washington Capitals ML (-111) @fanduel <span class="grade">C</span></div>
+  <div class="game">Washington Capitals @ Columbus Blue Jackets · Thu Dec 31 · 2:00 PM ET</div>
+  <div class="details">Moneyline · Model edge ~5.9 pp · Model 56.2% vs 50.3% no-vig (incl. OT/SO)</div>
+  <div class="why">Model projects Capitals 3.46 – Jackets 2.98 reg goals (exp final total 6.66). Washington Capitals ML: model 56.2% vs market 50.3% no-vig. Capitals Out: B. Jenner (C) · Jackets Out: D. Voronkov (LW). Starting goalies not modeled.</div>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/266862612907307?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Over 5.5 (+100) @fanduel <span class="grade">C-</span></div>
+  <div class="game">Montreal Canadiens @ Tampa Bay Lightning · Thu Dec 31 · 2:00 PM ET</div>
+  <div class="details">Total · Model edge ~4.8 pp · Model total 5.93 · 52.4% vs 47.6% no-vig</div>
+  <div class="why">Model projects Canadiens 2.77 – Lightning 2.92 reg goals (exp final total 5.93). Over 5.5: model 52.4% vs market 47.6% no-vig. Canadiens Out: I. Demidov (RW), D. Larkin (C), J. Slafkovsky (LW) +1 · Lightning Out: N. Kucherov (RW), S. O&#x27;Reilly (RW), Y. Gourde (C) +3. Starting goalies not modeled.</div>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/191119054193547?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Under 6.5 (-125) @draftkings <span class="grade">C-</span></div>
+  <div class="game">Winnipeg Jets @ Calgary Flames · Thu Dec 31 · 8:00 PM ET</div>
+  <div class="details">Total · Model edge ~4.8 pp · Model total 6.07 · 58.0% vs 53.2% no-vig</div>
+  <div class="why">Model projects Jets 3.12 – Flames 2.72 reg goals (exp final total 6.07). Under 6.5: model 58.0% vs market 53.2% no-vig. Jets Out: G. Vilardi (C), N. Bjugstad (C) · Flames Out: K. Bahl (D). Starting goalies not modeled.</div>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/127439616061284?state=pa" target="_blank" rel="noopener">
+  <div class="pick">New York Rangers +1.5 (-192) @draftkings <span class="grade">C-</span></div>
+  <div class="game">New York Rangers @ Dallas Stars · Thu Dec 31 · 9:00 PM ET</div>
+  <div class="details">Puck Line · Model edge ~4.7 pp · Puck line · Model 67.7% vs 63.1% no-vig</div>
+  <div class="why">Model projects Rangers 2.71 – Stars 2.97 reg goals (exp final total 5.92). New York Rangers +1.5: model 67.7% vs market 63.1% no-vig. Rangers Out: E. Tolvanen (RW), O. Bjorkstrand (RW), A. Smits (D) +3 · Stars Out: J. Robertson (LW), T. Seguin (C), M. Rantanen (RW) +2. Starting goalies not modeled.</div>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/104674305502512?state=pa" target="_blank" rel="noopener">
+  <div class="pick">Colorado Avalanche -1.5 (+190) @fanduel <span class="grade">C-</span></div>
+  <div class="game">Colorado Avalanche @ Utah Mammoth · Thu Dec 31 · 6:00 PM ET</div>
+  <div class="details">Puck Line · Model edge ~4.5 pp · Puck line · Model 37.3% vs 32.8% no-vig</div>
+  <div class="why">Model projects Avalanche 3.43 – Mammoth 2.88 reg goals (exp final total 6.53). Colorado Avalanche -1.5: model 37.3% vs market 32.8% no-vig. Avalanche Out: M. Blackwood (G), T. Miner (G) · Mammoth Out: M. Carcone (LW), M. Lamoureux (D). Starting goalies not modeled.</div>
+</a><a class="play" href="https://api.sharpapi.io/api/v1/deeplink/32618490500231?state=pa" target="_blank" rel="noopener">
+  <div class="pick">New York Rangers ML (+136) @draftkings <span class="grade">C-</span></div>
+  <div class="game">New York Rangers @ Dallas Stars · Thu Dec 31 · 9:00 PM ET</div>
+  <div class="details">Moneyline · Model edge ~4.3 pp · Model 44.9% vs 40.7% no-vig (incl. OT/SO)</div>
+  <div class="why">Model projects Rangers 2.71 – Stars 2.97 reg goals (exp final total 5.92). New York Rangers ML: model 44.9% vs market 40.7% no-vig. Rangers Out: E. Tolvanen (RW), O. Bjorkstrand (RW), A. Smits (D) +3 · Stars Out: J. Robertson (LW), T. Seguin (C), M. Rantanen (RW) +2. Starting goalies not modeled.</div>
+</a>
+  <section id="finalPicks" data-league="nhl" aria-live="polite" hidden><noscript><a href="../record.html">View final results</a></noscript></section>
+  <script src="../board-finals.js"></script>
+  <script src="../board-live.js"></script>
+  <footer>
+    Tap anywhere on a card to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
+    Poisson goal model (nhl-v0) · Team ratings refresh daily from ESPN regular-season results.
+  </footer>
+</body>
+</html>
