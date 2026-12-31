@@ -371,6 +371,54 @@
       return '<span class="ev-tag ' + v.cls + '" title="' + esc(title) + '">' + esc(v.label) + '</span>';
     }
 
+    // DISPLAY-BEGIN
+    function lineComparison(r) {
+      const market=String(r.market || '');
+      const league=String(r.league || '').toLowerCase();
+      const odds=o => o===null ? '?' : (o>0 ? '+' : '') + o;
+      const plain=n => n===null ? '?' : String(n);
+      const spread=n => n===null ? '?' : (n>0 ? '+' : '') + n;
+      const line=num(r.line), close=num(r.close_line);
+      const price=num(r.odds), closePrice=num(r.close_odds);
+      const hasClose=close!==null || closePrice!==null;
+      let taken, closed;
+      if (market==='Moneyline') {
+        taken=odds(price!==null ? price : line);
+        closed=odds(close!==null ? close : closePrice);
+      } else if (league==='nba-props' || ['Points','Rebounds','Assists'].includes(market)) {
+        taken=odds(price);
+        closed=odds(closePrice);
+        if (hasClose && line!==null && close!==null && line!==close) {
+          const side=/\bOver\b/i.test(String(r.pick || '')) ? 'O' : /\bUnder\b/i.test(String(r.pick || '')) ? 'U' : '';
+          taken=side+' '+plain(line)+' ('+taken+')';
+          taken=taken.trim();
+          closed=plain(close)+(closePrice!==null ? ' ('+odds(closePrice)+')' : '');
+        }
+      } else if (market==='Spread') {
+        taken=spread(line)+(price!==null ? ' ('+odds(price)+')' : '');
+        closed=spread(close)+(closePrice!==null ? ' ('+odds(closePrice)+')' : '');
+      } else if (market==='Total') {
+        const side=/^over\b/i.test(String(r.pick || '').trim()) ? 'O ' :
+          /^under\b/i.test(String(r.pick || '').trim()) ? 'U ' : '';
+        taken=side+plain(line);
+        closed=plain(close);
+        // When totals stay on the same number, prices explain the EV tag.
+        if (hasClose && line!==null && line===close && price!==null && closePrice!==null && price!==closePrice) {
+          taken+=' ('+odds(price)+')';
+          closed+=' ('+odds(closePrice)+')';
+        }
+      } else {
+        taken=plain(line)+(price!==null ? ' ('+odds(price)+')' : '');
+        closed=plain(close)+(closePrice!==null ? ' ('+odds(closePrice)+')' : '');
+      }
+      return 'Took '+taken+' · '+(hasClose ? 'Closed '+closed : 'Close pending');
+    }
+    // DISPLAY-END
+
+    function lineComparisonHTML(r) {
+      return '<span class="muted line-comparison">' + esc(lineComparison(r)) + '</span>';
+    }
+
     function evSummaryHTML(rows) {
       const clean = rows.filter(r => !(r.flag || '').trim());
       const s = evSummary(clean);
@@ -446,7 +494,7 @@
           '</div>' + final + '</td><td>' + (resultOf(r)
             ? '<span class="table-result"><span class="dot ' + resultOf(r) + '" role="img" aria-label="' +
               esc(resultOf(r)) + '"></span>' + badge(r) + '</span>'
-            : badge(r)) + '</td><td>' + evTag(r) + (clv === null ? '' : '<div class="muted">' + clvLabel + '</div>') + '</td></tr>';
+            : badge(r)) + '</td><td>' + evTag(r) + '<div class="muted line-comparison">' + esc(lineComparison(r)) + '</div>' + (clv === null ? '' : '<div class="muted">' + clvLabel + '</div>') + '</td></tr>';
       });
       return html + '</tbody></table></div>';
     }
@@ -486,7 +534,7 @@
         return '<li class="detail-pick"><span class="dot ' + result + '" role="img" aria-label="' + label +
           '" title="' + label + '"></span><div class="detail-body">' +
           '<div><strong>' + esc(pick) + (oddsLabel ? ' (' + esc(oddsLabel) + ')' : '') + '</strong> ' +
-          '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span> ' + evTag(r) + '</div>' +
+          '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span> ' + evTag(r) + ' ' + lineComparisonHTML(r) + '</div>' +
           '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) +
           ' · ' + esc(r.game) + '</div>' +
           '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
@@ -600,7 +648,7 @@
             '"><span class="dot ' + result + '" role="img" aria-label="' + label + '" title="' + label +
             '"></span><div class="detail-body">' +
             '<div><strong>' + esc(pick) + ' (' + esc(oddsLabel) + ')</strong> ' +
-            '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span> ' + evTag(r) + '</div>' +
+            '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span> ' + evTag(r) + ' ' + lineComparisonHTML(r) + '</div>' +
             '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) + ' · ' + esc(r.game) + '</div>' +
             '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
             (missingOdds ? '<div class="muted">No valid odds; counts as 0u</div>' : '') +
