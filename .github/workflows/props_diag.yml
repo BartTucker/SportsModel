@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check NBA player prop markets (logs market names and counts only)
+      - name: Check NBA player prop pagination (logs counts only)
         env:
           SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
         shell: bash
@@ -20,7 +20,6 @@ jobs:
           import os, json, time, urllib.request, urllib.error, urllib.parse
           from collections import Counter, defaultdict
           KEY = os.environ.get("SHARPAPI_KEY", "")
-          print("key present:", bool(KEY))
 
           def get(path):
               req = urllib.request.Request("https://api.sharpapi.io/api/v1/" + path, headers={"X-API-Key": KEY, "Accept": "application/json"})
@@ -28,69 +27,76 @@ jobs:
                   with urllib.request.urlopen(req, timeout=30) as r:
                       return r.status, json.loads(r.read().decode("utf-8")), dict(r.headers)
               except urllib.error.HTTPError as e:
-                  body = e.read().decode("utf-8", "replace")
-                  try:
-                      body = json.loads(body)
-                  except Exception:
-                      body = body[:300]
-                  return e.code, body, dict(e.headers)
-
-          def scrub(x):
-              s = json.dumps(x)[:600]
-              return s.replace(KEY, "***") if KEY else s
+                  body = e.read().decode("utf-8", "replace")[:300]
+                  return e.code, body.replace(KEY, "***") if KEY else body, dict(e.headers)
 
           st, body, hdr = get("markets?league=nba")
-          print("GET /markets?league=nba ->", st)
-          if st == 200 and isinstance(body, dict):
+          print("markets status", st)
+          if st == 200:
               data = body.get("data", body)
-              if isinstance(data, list):
+              if isinstance(data, list) and data:
+                  print("market row keys:", sorted(data[0].keys()) if isinstance(data[0], dict) else type(data[0]).__name__)
+                  names = Counter()
                   for m in data:
                       if isinstance(m, dict):
-                          mt = str(m.get("market_type") or m.get("name") or m)
-                          if "player" in mt or m.get("is_player_prop"):
-                              print("  market:", mt, "| events:", m.get("event_count"), "| books:", m.get("sportsbooks"), "| period:", m.get("period"))
-                  print("  total market rows:", len(data))
+                          nm = m.get("market_type") or m.get("market") or m.get("name") or m.get("id")
+                          names[str(nm)] += 1
+                      else:
+                          names[str(m)] += 1
+                  print("player-ish markets:", sorted(n for n in names if "player" in n.lower() or "prop" in n.lower()))
               else:
-                  print("  unexpected shape:", type(data).__name__, list(body.keys()))
-          else:
-              print("  body:", scrub(body))
-
+                  print("markets shape:", type(data).__name__, list(body.keys()) if isinstance(body, dict) else "")
           time.sleep(6)
-          cursor = None
-          counts = Counter()
-          books = defaultdict(set)
-          sides = defaultdict(Counter)
-          sample_fields = None
-          pages = 0
-          total = 0
-          for page in range(4):
-              q = "odds?league=nba&market=player_points,player_rebounds,player_assists&sportsbook=draftkings,fanduel&is_live=false&limit=200"
-              if cursor:
-                  q += "&cursor=" + urllib.parse.quote(cursor)
-              st, body, hdr = get(q)
-              pages += 1
-              print(f"GET props page {page+1} -> {st}; delay header: {hdr.get('X-Data-Delay') or hdr.get('x-data-delay')}")
-              if st != 200 or not isinstance(body, dict):
-                  print("  body:", scrub(body))
-                  break
-              rows = body.get("data") or []
-              total += len(rows)
-              for r in rows:
-                  mt = r.get("market_type")
-                  counts[mt] += 1
-                  books[mt].add(r.get("sportsbook"))
-                  sides[mt][str(r.get("selection_type"))] += 1
-                  if sample_fields is None:
-                      sample_fields = sorted(r.keys())
-              pag = body.get("pagination") or {}
-              if pag.get("warning"):
-                  print("  pagination.warning:", str(pag.get("warning"))[:300])
-              cursor = pag.get("next_cursor") or pag.get("cursor")
-              if not cursor or not pag.get("has_more", True):
-                  break
-              time.sleep(6)
-          print("props rows seen:", total, "over", pages, "page(s)")
-          for mt, c in counts.most_common():
-              print("  ", mt, c, "books:", sorted(b for b in books[mt] if b), "sides:", dict(sides[mt]))
-          print("row fields:", sample_fields)
+
+          for label, extra in [("limit200", "&limit=200"), ("limit1000", "&limit=1000")]:
+              cursor = None
+              rows_all = []
+              pages = 0
+              for page in range(12):
+                  q = "odds?league=nba&market=player_points,player_rebounds,player_assists&sportsbook=draftkings,fanduel&is_live=false" + extra
+                  if cursor:
+                      q += "&cursor=" + urllib.parse.quote(str(cursor))
+                  st, body, hdr = get(q)
+                  pages += 1
+                  if st != 200:
+                      print(label, "page", page + 1, "status", st, str(body)[:300])
+                      break
+                  rows = body.get("data") or []
+                  rows_all.extend(rows)
+                  pag = body.get("pagination") or {}
+                  if page == 0:
+                      print(label, "pagination keys:", sorted(pag.keys()), {k: pag.get(k) for k in pag if k not in ("next_cursor",)})
+                  cursor = pag.get("next_cursor")
+                  if not pag.get("has_more") or not rows or not cursor:
+                      break
+                  time.sleep(6)
+              print(f"== {label}: {len(rows_all)} rows over {pages} page(s)")
+              c = Counter((r.get("market_type"), r.get("sportsbook")) for r in rows_all)
+              print("  by market/book:", dict(c))
+              print("  is_main_line:", dict(Counter(str(r.get("is_main_line")) for r in rows_all)))
+              print("  is_alternate_line:", dict(Counter(str(r.get("is_alternate_line")) for r in rows_all)))
+              print("  stat_category:", dict(Counter(str(r.get("stat_category")) for r in rows_all)))
+              print("  season_type:", dict(Counter(str(r.get("season_type")) for r in rows_all)))
+              print("  events:", len({r.get("event_id") for r in rows_all}), "players:", len({r.get("player_name") for r in rows_all}))
+              print("  start times:", sorted({str(r.get("event_start_time")) for r in rows_all}))
+              # pairing: per (event, player, market, book, line) which sides exist
+              pair = defaultdict(set)
+              lines_per = defaultdict(set)
+              for r in rows_all:
+                  k = (r.get("event_id"), r.get("player_name"), r.get("market_type"), r.get("sportsbook"))
+                  pair[k + (r.get("line"),)].add(str(r.get("selection_type")))
+                  lines_per[k].add(r.get("line"))
+              both = sum(1 for s in pair.values() if {"over", "under"} <= s)
+              print("  player/book/line groups:", len(pair), "with both over and under:", both, "sides seen:", dict(Counter(tuple(sorted(s)) for s in pair.values())))
+              print("  distinct lines per player/book:", dict(Counter(len(v) for v in lines_per.values())))
+              main_pair = defaultdict(set)
+              for r in rows_all:
+                  if r.get("is_main_line"):
+                      main_pair[(r.get("event_id"), r.get("player_name"), r.get("market_type"), r.get("sportsbook"), r.get("line"))].add(str(r.get("selection_type")))
+              print("  main-line groups:", len(main_pair), "both sides:", sum(1 for s in main_pair.values() if {"over","under"} <= s))
+              ex = [r for r in rows_all if r.get("market_type") == "player_points"][:2]
+              for r in ex:
+                  print("  example:", {k: r.get(k) for k in ("player_name", "selection", "selection_type", "line", "odds_american", "sportsbook", "is_main_line", "is_alternate_line", "away_team", "home_team", "event_start_time", "stat_category")})
+              if label == "limit200":
+                  time.sleep(6)
           PY
