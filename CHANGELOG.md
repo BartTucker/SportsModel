@@ -2,6 +2,11 @@
 
 ## 2026-12-31
 
+### fix: grade Diana Marcinkevica and document verified tennis results
+- **Tennis grading:** Diana Marcinkevica ML +200 (vs Sarah Van Emst, UTR PTT Arnhem, Dec 31) is graded a win, 6-4 6-4, from LiveResult. ESPN does not list this UTR match, so the automatic grader skipped it. The other eight finished tennis picks were already graded earlier today; each was re-checked against LiveResult or TennisLive.
+- **Manual results:** `tennis/manual_results.csv` now also has `winner`, `score` (winner's games) and `source_url` columns. The grader still reads `result`, `home_score` and `away_score`.
+- **Closing lines:** No tennis close was captured at or after its scheduled start. Every remaining tennis close was snapshotted 3 to 17 minutes before the scheduled start, and the Moneva close (opposite price -10000) was already cleared. No close values were changed in this pass.
+
 ### fix: grade uncovered tennis matches and keep closing lines pregame
 - **Tennis grading:** ESPN ATP/WTA scoreboards cover tour events such as Brisbane, but not the ITF and UTR matches already logged. Verified public results for those finished matches are stored in `tennis/manual_results.csv`, and grading applies them when ESPN has no result. Unverified matches stay ungraded.
 - **Closing lines:** Close capture ignores live odds and odds rows whose event has already started, and it does not freeze a snapshot captured at or after the scheduled start. Moneyline snapshots with an off-board price of +/-5000 or longer, such as Yoana Moneva's opposite price of -10000, are not frozen as the close. That Moneva close and its CLV were cleared.
