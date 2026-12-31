@@ -116,7 +116,7 @@ class NHLTeamMatchingAndRecsTests(unittest.TestCase):
         self.assertEqual(markets, {"Moneyline", "Spread", "Total"})
         for r in recs:
             self.assertEqual(r["game"], "Chicago Blackhawks @ Carolina Hurricanes")
-            self.assertIn("Starting goalies not modeled.", r["why"])
+            self.assertIn("Tentative — waiting on starting goalies", r["why"])
             self.assertIn("Blackhawks Out: A. Player (C)", r["why"])
         # NHL review guardrail is 15 pp for all 3 markets (not 10 for Spread)
         self.assertFalse(picks_log.needs_review({"league": "nhl", "market": "Spread", "edge": 12.0}))
