@@ -105,3 +105,30 @@ test('NHL pregame projections parsed from notes', () => {
   near(p.homeMargin, 0.15);
   near(p.total, 5.93);
 });
+
+test('live colors follow the live chance to hit', () => {
+  const c = (ev, sport = 'nba', market = 'Spread') => L.colorOf(ev, sport, market);
+  assert.equal(c({status: 'loss', p: 0.99}, 'nba', 'Total'), 'green');
+  assert.equal(c({status: 'win', p: 0.12}, 'nba', 'Total'), 'red');
+  assert.equal(c({status: 'loss', p: 0.60}), 'green');
+  assert.equal(c({status: 'win', p: 0.40}), 'red');
+  assert.equal(c({status: 'win', p: 0.59}), 'yellow');
+  assert.equal(c({status: 'loss', p: 0.41}), 'yellow');
+  assert.equal(c({status: 'push', p: 0.5}), 'yellow');
+  // Close to the line no longer overrides the chance.
+  assert.equal(c({status: 'win', p: 0.9, marginToFlip: 1}), 'green');
+  assert.equal(c({status: 'win', p: 0.8}, 'nba', 'Points'), 'green');
+  // Decided plays keep solid win/loss colors.
+  assert.equal(c({status: 'win', p: 1, decided: true}, 'nba', 'Total'), 'green');
+  assert.equal(c({status: 'loss', p: 0, decided: true}, 'nba', 'Points'), 'red');
+  assert.equal(c({status: 'loss', p: 0.5, decided: true}, 'nba', 'Total'), 'red');
+  // No live chance: use the current state; no data at all is grey.
+  assert.equal(c({status: 'win', p: null}, 'tennis', 'Moneyline'), 'green');
+  assert.equal(c({status: 'loss', p: null}, 'tennis', 'Moneyline'), 'red');
+  assert.equal(c({status: 'push', p: null}, 'tennis', 'Moneyline'), 'yellow');
+  assert.equal(c({status: null, p: null}), 'grey');
+  assert.equal(L.currentStateLabel({status: 'win', p: 0.1}), 'Ahead now');
+  assert.equal(L.currentStateLabel({status: 'loss', p: 0.9}), 'Behind now');
+  assert.equal(L.currentStateLabel({status: 'push'}), 'Tied / push now');
+  assert.equal(L.currentStateLabel({status: null}), 'No live data');
+});

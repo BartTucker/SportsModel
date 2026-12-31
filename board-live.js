@@ -263,7 +263,7 @@
   const api = {
     erf, normCdf, fractionRemaining, spreadProb, moneylineProb, totalProb, hockeyProbs,
     propProjection, propProb, winPayout, unitsIfEnded, expectedUnits, parseProjection,
-    sideOf, teamMatches, sportOf, MARGIN_SD, TOTAL_SD, CLOSE_BAND,
+    sideOf, teamMatches, sportOf, colorOf, currentStateLabel, MARGIN_SD, TOTAL_SD, CLOSE_BAND,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
@@ -273,6 +273,12 @@
   const recordAnchor = document.getElementById('liveRecord');
   if (!boardSection && !recordAnchor) return;
   const league = boardSection ? String(boardSection.getAttribute('data-league') || '').toLowerCase() : null;
+  // Each sport board also shows its league record at the top (shared board-record.js).
+  if (boardSection && !document.querySelector('script[src$="board-record.js"]') && !document.getElementById('boardRecord')) {
+    const recordScript = document.createElement('script');
+    recordScript.src = '../board-record.js';
+    document.head.appendChild(recordScript);
+  }
   const base = boardSection ? '../' : '';
   const REFRESH_MS = 45 * 1000;
 
@@ -297,8 +303,9 @@
     '#livePlays .live-metric .n{color:var(--muted);font-size:.68rem;margin-top:2px}' +
     '.live-card{background:var(--card);border:1px solid var(--border);border-left:5px solid #9ca3af;border-radius:10px;padding:12px 14px;margin-bottom:12px;overflow-wrap:anywhere}' +
     '.live-card.green{border-left-color:#34d399}.live-card.red{border-left-color:#ef4444}.live-card.yellow{border-left-color:#fbbf24}' +
+    '.live-card.decided.green{background:#123d30;border-color:#34d399}.live-card.decided.red{background:#452020;border-color:#ef4444}' +
     '.live-pick{display:flex;align-items:center;gap:8px;font-size:1.05rem;font-weight:700}' +
-    '.live-status{margin-left:auto;font-size:.74rem;font-weight:700;padding:1px 7px;border-radius:6px;border:1px solid var(--border);white-space:nowrap}' +
+    '.live-status{margin-left:auto;font-size:.74rem;font-weight:500;padding:1px 7px;border-radius:6px;border:1px solid var(--border);white-space:nowrap;color:var(--muted)}' +
     '.live-status.green{color:#34d399}.live-status.red{color:#f87171}.live-status.yellow{color:#fbbf24}' +
     '.live-game{font-size:.88rem;color:var(--muted);margin-top:3px}' +
     '.live-score{font-size:.95rem;margin-top:7px}' +
@@ -666,21 +673,25 @@
     return res;
   }
 
+  // Color follows the live chance to hit. With no live chance (tennis), fall back to the current state.
   function colorOf(ev, sport, market) {
     if (!ev || !ev.status) return 'grey';
-    if (ev.p !== null && ev.p !== undefined && ev.p >= 0.4 && ev.p <= 0.6) return 'yellow';
-    if (market === 'Total' || PROP_LABEL[market]) {
-      // Totals and props: an over already past the line has won (an under lost).
-      if (ev.decided) return ev.status === 'win' ? 'green' : 'red';
-      const band = PROP_LABEL[market] ? 1.5 : (CLOSE_BAND[sport] || 3);
-      if (ev.marginToFlip !== undefined && ev.marginToFlip <= band) return 'yellow';
-    } else if (ev.marginToFlip !== undefined && ev.marginToFlip <= (CLOSE_BAND[sport] || 3)) {
+    if (ev.decided) return ev.status === 'win' ? 'green' : 'red';
+    const p = ev.p;
+    if (p !== null && p !== undefined && Number.isFinite(p)) {
+      if (p >= 0.6) return 'green';
+      if (p <= 0.4) return 'red';
       return 'yellow';
     }
     if (ev.status === 'push') return 'yellow';
     return ev.status === 'win' ? 'green' : 'red';
   }
-  const COLOR_LABEL = {green: 'Ahead now', red: 'Behind now', yellow: 'Close', grey: 'No live data'};
+  function currentStateLabel(ev) {
+    if (!ev || !ev.status) return 'No live data';
+    if (ev.status === 'win') return 'Ahead now';
+    if (ev.status === 'loss') return 'Behind now';
+    return 'Tied / push now';
+  }
 
   // ---------------------------------------------------------------- data load
   let picksCache = [];
@@ -808,13 +819,13 @@
     const cards = [];
     live.forEach(({row, ev, sport}) => {
       const color = colorOf(ev, sport, row.market);
-      const card = el('div', 'live-card ' + color);
+      const card = el('div', 'live-card ' + color + (ev.decided ? ' decided' : ''));
       const title = el('div', 'live-pick');
       const odds = fmtOdds(row.odds);
       title.appendChild(el('span', '', pickLabel(row) + (odds ? ' (' + odds + ')' : '')));
       const grade = String(row.grade || '').trim().toUpperCase();
       if (['A+', 'A', 'A-', 'B+', 'B', 'B-', 'C+', 'C', 'C-'].includes(grade)) title.appendChild(el('span', 'grade', grade));
-      const st = el('span', 'live-status ' + color, COLOR_LABEL[color]);
+      const st = el('span', 'live-status', currentStateLabel(ev));
       title.appendChild(st);
       card.appendChild(title);
       const meta = (league ? '' : String(row.league || '').toUpperCase() + ' · ') + String(row.game || '') + ' · ' + String(row.market || '');

@@ -2,6 +2,13 @@
 
 ## 2026-12-31
 
+### feat: per-league record summary at the top of each board; live colors by chance to hit
+- **Live colors:** Live play cards are now colored by the live chance to hit: green at 60% or more, red at 40% or less, yellow in between. Decided plays get a stronger green or red. The card still shows the current state ("Ahead now", "Behind now", "Tied / push now") in a neutral secondary label.
+- **Record summary:** New shared `board-record.js`, loaded on every sport board by `board-live.js`, adds a compact summary directly below the board header, reading `picks/picks.csv` in the browser with the same calculations as `record.html` (that league only; flagged picks excluded). Always visible: W-L-P, win %, units, ROI, today's units (ET), and the closing-line summary. Expandable: closing-line detail (spread/total and moneyline CLV separately, or prop CLV), splits by market or prop stat, record and units by grade, and the last 10 graded plays with final score, winner, result dot, EV tag, taken vs closed numbers and units. ROI is units divided by wins plus losses (pushes return the stake).
+- **Tests:** `tests/test_board_record.js` covers the summary math and compares every league with `record.html`; `tests/test_live_probs.js` adds live-color cases.
+
+## 2026-12-31
+
 ### fix: read NHL pregame projections in the live plays tracker
 - **What changed:** `board-live.js` now reads the NHL note format ("Model projects Capitals 3.46 – Jackets 2.98 reg goals (exp final total 6.66)" and "ML: model 56.2%") so live NHL moneylines, puck lines and totals use the model's pregame goal projections. The NHL board, generated after the live tracker landed, already loads `board-live.js` through `final_section.py`.
 - **Tests:** tests/test_live_probs.js adds an NHL note-parsing case (10 tests).
