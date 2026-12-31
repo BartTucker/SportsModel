@@ -75,6 +75,12 @@
     .units-subtotal { display:flex; justify-content:space-between; gap:10px; padding:4px 0; font-size:0.82rem; }
     .units-subtotal > :first-child { min-width:0; overflow-wrap:anywhere; }
     .units-subtotal > :last-child { flex:0 0 auto; font-weight:600; white-space:nowrap; }
+    .ev-tag { display:inline-block; border-radius:5px; padding:1px 6px; font-size:0.75rem; font-weight:700; white-space:nowrap; }
+    .ev-tag.positive { background:#123d30; color:var(--green); }
+    .ev-tag.negative { background:#452020; color:var(--red); }
+    .ev-tag.even, .ev-tag.none { color:var(--muted); }
+    .ev-tag.even { background:#2a2e34; }
+    #clvSummary { margin-bottom:14px; }
     .units-total { display:flex; justify-content:space-between; align-items:baseline; gap:10px; border-top:2px solid var(--border); padding:10px 0 4px; font-weight:700; }
     .units-total > :last-child { flex:0 0 auto; white-space:nowrap; font-size:1.05rem; }
   </style>
@@ -240,12 +246,160 @@
       groups.forEach(g => {
         const subset = rows.filter(r => keyFn(r) === g);
         const s = summarize(subset);
+        const e = evSummary(subset);
         html += '<tr><td>' + esc(g) + '</td><td>' + s.record + '</td><td>' + s.winPct + '</td><td>' +
-          unitsHTML(s) + '</td><td>' + s.pending + '</td><td>' + pct(s.beat, s.clv.length) +
+          unitsHTML(s) + '</td><td>' + s.pending + '</td><td>' + pct(e.beat, e.total) +
           '</td><td>' + (s.points.length ? signed(s.avgPoints) : '—') + '</td><td>' +
           (s.ml.length ? signed(s.avgMl) : '—') + '</td></tr>';
       });
       return html + '</tbody></table></div>';
+    }
+
+    // CLV-BEGIN: verdict against the captured closing line only.
+    function evImplied(odds) {
+      const o = num(odds);
+      if (o === null || (o > -100 && o < 100)) return null;
+      return o > 0 ? 100 / (o + 100) : -o / (-o + 100);
+    }
+    function evNoVig(odds, other) {
+      const a = evImplied(odds), b = evImplied(other);
+      return a !== null && b !== null ? a / (a + b) : null;
+    }
+    function evVerdict(r) {
+      const market = String(r.market || '');
+      const league = String(r.league || '').toLowerCase();
+      const taken = num(r.line), close = num(r.close_line);
+      const stored = num(r.clv);
+      const hasClose = close !== null || num(r.close_odds) !== null;
+      if (!hasClose) return null;
+      let diff = null, unit = '', detail = '', points = null;
+      const fmtOdds = o => o === null ? '?' : (o > 0 ? '+' : '') + o;
+      const priceDiff = () => {
+        const a = evImplied(r.odds), b = evImplied(r.close_odds);
+        if (a === null || b === null) return null;
+        return (b - a) * 100;
+      };
+
+      if (market === 'Moneyline') {
+        const takenOdds = num(r.odds) !== null ? num(r.odds) : taken;
+        const a = evNoVig(takenOdds, r.ml_opp_odds), b = evNoVig(close, r.close_odds);
+        let noVig = a !== null && b !== null;
+        let pa = a, pb = b;
+        if (!noVig) {
+          pa = evImplied(takenOdds);
+          pb = evImplied(close !== null ? close : r.close_odds);
+        }
+        if (pa !== null && pb !== null) {
+          diff = (pb - pa) * 100;
+          unit = ' pp';
+          detail = 'Took ' + fmtOdds(takenOdds) + ', closed ' + fmtOdds(close !== null ? close : num(r.close_odds)) +
+            (noVig ? ' (no-vig)' : ' (implied probability)');
+        } else if (stored !== null) {
+          diff = stored; unit = ' pp';
+        }
+      } else if (market === 'Spread' || market === 'Total') {
+        let lineDiff = null;
+        if (taken !== null && close !== null) {
+          if (stored !== null) {
+            lineDiff = stored;
+          } else if (market === 'Total' && /^over\b/i.test(String(r.pick || '').trim())) {
+            lineDiff = close - taken;
+          } else {
+            lineDiff = taken - close;
+          }
+        } else {
+          lineDiff = stored;
+        }
+        if (lineDiff !== null) {
+          points = lineDiff;
+          if (Math.abs(lineDiff) > 1e-9) {
+            diff = lineDiff; unit = ' pts';
+            detail = 'Took ' + (taken === null ? '?' : taken) + ', closed ' + (close === null ? '?' : close);
+          } else {
+            const moved = priceDiff();
+            if (moved !== null) {
+              diff = moved; unit = ' pp';
+              detail = 'Same line ' + (taken === null ? '' : taken) + '; took ' + fmtOdds(num(r.odds)) +
+                ', closed ' + fmtOdds(num(r.close_odds));
+            } else if (String(r.odds || '') !== '' && String(r.odds || '') === String(r.close_odds || '')) {
+              diff = 0; unit = ' pp';
+            }
+          }
+        }
+      } else if (league === 'nba-props' || ['Points','Rebounds','Assists'].includes(market)) {
+        if (taken !== null && close !== null && Math.abs(taken - close) > 1e-9) {
+          // A different prop line: first judge whether the number taken was better.
+          const over = /\bOver\b/i.test(String(r.pick || ''));
+          diff = over ? close - taken : taken - close;
+          unit = ' pts';
+          detail = 'Took ' + taken + ', closed ' + close;
+        } else {
+          diff = priceDiff();
+          unit = ' pp';
+          detail = 'Took ' + fmtOdds(num(r.odds)) + ', closed ' + fmtOdds(num(r.close_odds));
+        }
+      } else if (stored !== null) {
+        diff = stored; unit = ' pts';
+      }
+      if (diff === null) return null;
+      const cls = diff > 1e-9 ? 'positive' : diff < -1e-9 ? 'negative' : 'even';
+      const label = cls === 'positive' ? '+EV' : cls === 'negative' ? '-EV' : 'Even';
+      return {cls, label, diff, unit, detail, points};
+    }
+    function evSummary(allRows) {
+      const rows = allRows.filter(r => !(r.flag || '').trim());
+      const out = {beat:0, worse:0, even:0, total:0, points:[]};
+      rows.forEach(r => {
+        const v = evVerdict(r);
+        if (!v) return;
+        out.total++;
+        if (v.cls === 'positive') out.beat++;
+        else if (v.cls === 'negative') out.worse++;
+        else out.even++;
+        if (v.points !== null) out.points.push(v.points);
+      });
+      out.avgPoints = out.points.length ? out.points.reduce((a, b) => a + b, 0) / out.points.length : null;
+      return out;
+    }
+    // CLV-END
+
+    function evTag(r) {
+      const v = evVerdict(r);
+      if (!v) return '<span class="ev-tag none" title="No closing line captured yet">—</span>';
+      const title = (v.detail ? v.detail + ' · ' : '') + signed(v.diff) + v.unit +
+        ' · +EV = got a better number than the closing line';
+      return '<span class="ev-tag ' + v.cls + '" title="' + esc(title) + '">' + esc(v.label) + '</span>';
+    }
+
+    function evSummaryHTML(rows) {
+      const clean = rows.filter(r => !(r.flag || '').trim());
+      const s = evSummary(clean);
+      let html = '<div id="clvSummary" class="detail-panel" style="padding-top:12px;">' +
+        '<h3 style="margin-top:0;">Closing line value</h3><div class="metrics">' +
+        metric('Beat the close', pct(s.beat, s.total), s.beat + ' of ' + s.total + ' picks with a closing line') +
+        metric('+EV / -EV / Even',
+          '<span style="font-size:1.1rem;"><span class="positive">' + s.beat + '</span> / <span class="negative">' +
+          s.worse + '</span> / <span style="color:var(--muted)">' + s.even + '</span></span>',
+          (clean.length - s.total) + ' picks without a closing line') +
+        metric('Avg CLV (spread/total)', clvText(s.avgPoints, s.points.length, 'pts'), s.points.length + ' picks') +
+        '</div>';
+      html += '<p class="muted" title="+EV = got a better number than the closing line">' +
+        '+EV = got a better number than the closing line; -EV = got a worse one. ' +
+        'If the line did not move, the prices are compared.</p>';
+      const leagues = [];
+      clean.forEach(r => {
+        const lg = String(r.league || '').toUpperCase();
+        if (lg && !leagues.includes(lg)) leagues.push(lg);
+      });
+      html += '<div style="margin:8px 0;"><div class="muted">By league</div>' +
+        '<div class="scroll"><table id="clvByLeague"><thead><tr><th>League</th><th>+EV</th><th>-EV</th><th>Even</th>' +
+        '<th>Beat %</th><th>Avg CLV (pts)</th></tr></thead><tbody>';
+      leagues.forEach(lg => {
+        const l = evSummary(clean.filter(r => String(r.league || '').toUpperCase() === lg));
+        html += '<tr><td>' + esc(lg) + '</td><td>' + l.beat + '</td><td>' + l.worse + '</td><td>' + l.even +
+          '</td><td>' + pct(l.beat, l.total) + '</td><td>' + clvText(l.avgPoints, l.points.length, 'pts') + '</td></tr>';
+      });
+      return html + '</tbody></table></div></div></div>';
     }
 
     function badge(r) {
@@ -292,7 +446,7 @@
           '</div>' + final + '</td><td>' + (resultOf(r)
             ? '<span class="table-result"><span class="dot ' + resultOf(r) + '" role="img" aria-label="' +
               esc(resultOf(r)) + '"></span>' + badge(r) + '</span>'
-            : badge(r)) + '</td><td>' + clvLabel + '</td></tr>';
+            : badge(r)) + '</td><td>' + evTag(r) + (clv === null ? '' : '<div class="muted">' + clvLabel + '</div>') + '</td></tr>';
       });
       return html + '</tbody></table></div>';
     }
@@ -332,7 +486,7 @@
         return '<li class="detail-pick"><span class="dot ' + result + '" role="img" aria-label="' + label +
           '" title="' + label + '"></span><div class="detail-body">' +
           '<div><strong>' + esc(pick) + (oddsLabel ? ' (' + esc(oddsLabel) + ')' : '') + '</strong> ' +
-          '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span></div>' +
+          '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span> ' + evTag(r) + '</div>' +
           '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) +
           ' · ' + esc(r.game) + '</div>' +
           '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
@@ -446,7 +600,7 @@
             '"><span class="dot ' + result + '" role="img" aria-label="' + label + '" title="' + label +
             '"></span><div class="detail-body">' +
             '<div><strong>' + esc(pick) + ' (' + esc(oddsLabel) + ')</strong> ' +
-            '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span></div>' +
+            '<span class="badge">' + (gradeOf(r) === 'Ungraded' ? 'Ungraded' : 'Grade: ' + esc(gradeOf(r))) + '</span> ' + evTag(r) + '</div>' +
             '<div class="muted">' + esc(String(r.league || '').toUpperCase()) + ' · ' + esc(r.market) + ' · ' + esc(r.game) + '</div>' +
             '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
             (missingOdds ? '<div class="muted">No valid odds; counts as 0u</div>' : '') +
@@ -495,10 +649,9 @@
       html += metric('Win %', s.winPct, 'Excludes pushes');
       html += unitsDetails(rows, s);
       html += metric('Pending', String(s.pending), 'Logged; not yet final');
-      html += metric('Beat closing line', pct(s.beat, s.clv.length), s.beat + ' of ' + s.clv.length + ' picks with a closing line');
-      html += metric('Avg CLV: spread/total', clvText(s.avgPoints, s.points.length, 'pts'), s.points.length + ' picks');
       html += metric('Avg CLV: moneyline', clvText(s.avgMl, s.ml.length, 'pp'), s.ml.length + ' picks; implied-probability points');
       html += '</div>';
+      html += evSummaryHTML(rows);
       if (s.missingOdds) html += '<p class="muted">' + s.missingOdds + ' winning pick(s) had no valid odds and are not included in units.</p>';
 
       const sports = ['CBB','NFL','NBA','CFB','TENNIS'];
@@ -516,9 +669,11 @@
 
       const by = {};
       rows.forEach(r => { by[r.league] = (by[r.league] || 0) + 1; });
-      let lghtml = '<table><tr><th>League</th><th>Picks</th></tr>';
+      let lghtml = '<table><tr><th>League</th><th>Picks</th><th>+EV</th><th>-EV</th><th>Even</th></tr>';
       for (const [lg, n] of Object.entries(by).sort((a,b) => b[1]-a[1])) {
-        lghtml += '<tr><td>' + esc(lg.toUpperCase()) + '</td><td>' + n + '</td></tr>';
+        const e = evSummary(rows.filter(r => r.league === lg));
+        lghtml += '<tr><td>' + esc(lg.toUpperCase()) + '</td><td>' + n + '</td><td>' + e.beat +
+          '</td><td>' + e.worse + '</td><td>' + e.even + '</td></tr>';
       }
       document.getElementById('byLeague').innerHTML = lghtml + '</table>';
 
