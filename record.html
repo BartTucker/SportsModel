@@ -117,8 +117,6 @@
     <div id="byLeague">Loading…</div>
   </div>
 
-  <script src="board-live.js"></script>
-
   <footer>
     Full log: <a href="picks/picks.csv">picks/picks.csv</a><br>
     Results are graded from ESPN final scores after each board update.
@@ -704,7 +702,7 @@
       html += evSummaryHTML(rows);
       if (s.missingOdds) html += '<p class="muted">' + s.missingOdds + ' winning pick(s) had no valid odds and are not included in units.</p>';
 
-      const sports = ['CBB','NFL','NBA','CFB','TENNIS'];
+      const sports = ['CBB','NFL','NBA','NHL','CFB','TENNIS'];
       rows.forEach(r => {
         const lg = String(r.league || '').toUpperCase();
         if (lg && !sports.includes(lg)) sports.push(lg);
