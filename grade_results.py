@@ -497,6 +497,75 @@ def grade_prop_row(row, event, comp, sides, summary=None):
     return home_score, away_score, outcome(diff), stat
 
 
+TD_CATEGORIES = ("rushing", "receiving", "kickReturns", "puntReturns", "defensive", "interceptions")
+_NFL_SUMMARIES = {}
+
+
+def fetch_nfl_summary(event_id):
+    if event_id in _NFL_SUMMARIES:
+        return _NFL_SUMMARIES[event_id]
+    last = None
+    for host in ("site.api.espn.com", "site.web.api.espn.com"):
+        url = f"https://{host}/apis/site/v2/sports/football/nfl/summary?event={event_id}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.load(resp)
+            _NFL_SUMMARIES[event_id] = data
+            return data
+        except Exception as e:
+            last = e
+    raise Skip(f"ESPN NFL box score unavailable: {type(last).__name__}")
+
+
+def td_stat(summary, player):
+    """Touchdowns scored by player in an ESPN NFL box score (passing TDs excluded).
+
+    Counts rushing, receiving, kick/punt return, defensive and interception
+    return TDs. Returns (tds, listed) where listed is False if the player does
+    not appear in any box score category.
+    """
+    want = _norm_player(player)
+    tds = 0
+    listed = False
+    names = set()
+    for team in (summary.get("boxscore") or {}).get("players") or []:
+        for st in team.get("statistics") or []:
+            labels = st.get("labels") or st.get("names") or []
+            for a in st.get("athletes") or []:
+                nm = _norm_player((a.get("athlete") or {}).get("displayName"))
+                if nm == want:
+                    listed = True
+                    if st.get("name") in TD_CATEGORIES and "TD" in labels:
+                        stats = a.get("stats") or []
+                        idx = labels.index("TD")
+                        v = number(stats[idx]) if idx < len(stats) else None
+                        tds += int(v or 0)
+                names.add(nm)
+    return tds, listed
+
+
+def grade_td_row(row, event, comp, sides, summary=None):
+    """Grade an NFL anytime TD pick. Returns (home_score, away_score, result, tds)."""
+    if row.get("market") != "Anytime TD":
+        raise Skip(f"unrecognized TD market {row.get('market')!r}")
+    m = re.match(r"^(.*?)\s+Anytime TD\s*$", (row.get("pick") or "").strip())
+    if not m:
+        raise Skip("TD pick is not 'Player Anytime TD'")
+    home_score = score(sides["home"])
+    away_score = score(sides["away"])
+    if summary is None:
+        summary = fetch_nfl_summary(str(event.get("id")))
+    tds, listed = td_stat(summary, m.group(1))
+    if tds > 0:
+        return home_score, away_score, "win", tds
+    if not listed:
+        # Not in the box score: usually inactive (books void), so leave ungraded
+        # rather than guess a loss.
+        raise Skip("player not listed in the box score (possibly inactive); left ungraded")
+    return home_score, away_score, "loss", 0
+
+
 MANUAL_TENNIS_RESULTS = Path("tennis/manual_results.csv")
 
 
@@ -541,7 +610,7 @@ def grade_rows(rows, now=None, boards=None, manual_tennis=None):
             if start >= now:
                 continue
             league = (row.get("league") or "").strip().lower()
-            if league not in ("tennis", "nba-props") and league not in ESPN:
+            if league not in ("tennis", "nba-props", "nfl-td") and league not in ESPN:
                 raise Skip("unsupported league")
             parts = (row.get("game") or "").split(" @ ")
             if len(parts) != 2 or not all(p.strip() for p in parts):
@@ -557,6 +626,17 @@ def grade_rows(rows, now=None, boards=None, manual_tennis=None):
                     continue
                 else:
                     home_score, away_score, result = grade_tennis_row(row, event, comp, c_away, c_home, away, home)
+            elif league == "nfl-td":
+                matcher = load_matcher("nfl")
+                if norm(away) == norm(home):
+                    raise Skip("away and home teams are identical")
+                event, comp, sides = find_game(boards, "nfl", start, away, home, matcher)
+                if not is_final(event, comp):
+                    status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+                    print(f"Pending grading {label} | {status.get('name') or 'not final'}")
+                    continue
+                home_score, away_score, result, tds = grade_td_row(row, event, comp, sides)
+                print(f"TD stat {label} | {tds} TD")
             elif league == "nba-props":
                 matcher = load_matcher("nba")
                 if norm(away) == norm(home):

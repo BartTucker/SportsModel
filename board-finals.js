@@ -176,7 +176,7 @@
       const card = el('div', 'final-card');
       let pick = String(r.pick || '');
       const line = num(r.line);
-      if (r.market !== 'Moneyline' && line !== null) {
+      if (r.market !== 'Moneyline' && r.market !== 'Anytime TD' && line !== null) {
         const m = pick.match(/([+-]?\d+(?:\.\d+)?)\s*$/);
         if (!m || Number(m[1]) !== line) {
           pick += ' (' + (r.market === 'Spread' ? (line > 0 ? '+' : '') + line : line) + ')';

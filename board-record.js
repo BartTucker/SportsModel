@@ -81,7 +81,7 @@
       const clv = num(r.clv);
       if (clv !== null) {
         s.clv.push(clv);
-        if (r.market === 'Moneyline') s.ml.push(clv);
+        if (r.market === 'Moneyline' || r.market === 'Anytime TD') s.ml.push(clv);
         else s.points.push(clv);
       }
     });
@@ -169,6 +169,12 @@
           }
         }
       }
+    } else if (league === 'nfl-td' || market === 'Anytime TD') {
+      // Yes-only anytime TD prices: compare the implied probability of the price.
+      diff = priceDiff();
+      unit = ' pp';
+      detail = 'Took ' + fmtOdds(num(r.odds)) + ', closed ' + fmtOdds(num(r.close_odds));
+      if (diff === null && stored !== null) diff = stored;
     } else if (league === 'nba-props' || ['Points','Rebounds','Assists'].includes(market)) {
       if (taken !== null && close !== null && Math.abs(taken - close) > 1e-9) {
         // A different prop line: first judge whether the number taken was better.
@@ -219,6 +225,9 @@
     if (market==='Moneyline') {
       taken=odds(price!==null ? price : line);
       closed=odds(close!==null ? close : closePrice);
+    } else if (league==='nfl-td' || market==='Anytime TD') {
+      taken=odds(price);
+      closed=odds(closePrice);
     } else if (league==='nba-props' || ['Points','Rebounds','Assists'].includes(market)) {
       taken=odds(price);
       closed=odds(closePrice);
@@ -272,7 +281,7 @@
       const t = Date.parse(r.event_start_time || '');
       return resultOf(r) && Number.isFinite(t) && dayET(t) === today;
     });
-    let markets = lg === 'nba-props' ? ['Points', 'Rebounds', 'Assists'] : ['Spread', 'Total', 'Moneyline'];
+    let markets = lg === 'nba-props' ? ['Points', 'Rebounds', 'Assists'] : lg === 'nfl-td' ? ['Anytime TD'] : ['Spread', 'Total', 'Moneyline'];
     rows.forEach(r => { const m = String(r.market || ''); if (m && !markets.includes(m)) markets.push(m); });
     if (lg === 'tennis') markets = markets.filter(m => m === 'Moneyline' || rows.some(r => r.market === m));
     const groups = (names, key) => names
@@ -284,6 +293,7 @@
       .slice(0, 10).map(x => x.r);
     let avgCLV;
     if (lg === 'nba-props') avgCLV = {value: overall.avgPoints, count: overall.points.length, unit: 'stat'};
+    else if (lg === 'nfl-td') avgCLV = {value: overall.avgMl, count: overall.ml.length, unit: 'pp'};
     else avgCLV = {value: ev.avgPoints, count: ev.points.length, unit: 'pts'};
     return {
       league: lg, rows, overall, ev, avgCLV,
@@ -351,7 +361,7 @@
 
   function renderHTML(d) {
     const s = d.overall, e = d.ev;
-    const names = {cbb: 'CBB', nba: 'NBA', nfl: 'NFL', cfb: 'CFB', nhl: 'NHL', tennis: 'Tennis', 'nba-props': 'NBA props'};
+    const names = {cbb: 'CBB', nba: 'NBA', nfl: 'NFL', cfb: 'CFB', nhl: 'NHL', tennis: 'Tennis', 'nba-props': 'NBA props', 'nfl-td': 'NFL TD'};
     const name = names[d.league] || d.league.toUpperCase();
     const metric = (k, v) => '<div class="br-metric"><div class="br-k">' + k + '</div><div class="br-v">' + v + '</div></div>';
     let h = '<div class="br-head"><h2>' + esc(name) + ' record</h2><a href="../record.html">Full record</a></div>';
@@ -374,7 +384,8 @@
     h += '<span class="br-pos">+EV ' + e.beat + '</span> · <span class="br-neg">-EV ' + e.worse + '</span> · Even ' + e.even +
       ' · Beat the close ' + pct(e.beat, e.total) + ' (' + e.beat + ' of ' + e.total + ')</div>';
     const parts = [];
-    if (d.league === 'nba-props') parts.push('Props ' + clv(d.avgCLV.value, d.avgCLV.count, 'stat units'));
+    if (d.league === 'nfl-td') parts.push('Anytime TD ' + clv(s.avgMl, s.ml.length, 'pp'));
+    else if (d.league === 'nba-props') parts.push('Props ' + clv(d.avgCLV.value, d.avgCLV.count, 'stat units'));
     else {
       if (d.league !== 'tennis' || d.avgCLV.count) parts.push('Spreads/totals ' + clv(d.avgCLV.value, d.avgCLV.count, 'pts'));
       if (d.league === 'tennis' || s.ml.length || d.markets.some(g => g.name === 'Moneyline')) parts.push('Moneylines ' + clv(s.avgMl, s.ml.length, 'pp'));

@@ -46,6 +46,7 @@
   function sportOf(league) {
     const l = String(league || '').trim().toLowerCase();
     if (l === 'nba-props') return 'nba';
+    if (l === 'nfl-td') return 'nfl';
     return l;
   }
 
@@ -673,6 +674,54 @@
     return res;
   }
 
+  const TD_CATEGORIES = ['rushing', 'receiving', 'kickReturns', 'puntReturns', 'defensive', 'interceptions'];
+  /* NFL anytime TD: already scored -> won; otherwise scale the pregame chance
+     ("Model 32%") by the fraction of the game remaining, Poisson style. */
+  function evaluateTD(row, found, summary) {
+    const m = String(row.pick || '').match(/^(.*?)\s+Anytime TD\s*$/);
+    if (!m) return null;
+    const player = m[1].trim();
+    const f = fractionRemaining('nfl', found.game.status);
+    const res = {clock: clockLabel(found.game.status), fraction: f, p: null, status: null, projection: '', detail: ''};
+    const g = splitGame(row.game);
+    const hs = found.game.home.score, as = found.game.away.score;
+    res.scoreText = found.swapped
+      ? {away: g.away, home: g.home, awayScore: hs, homeScore: as}
+      : {away: g.away, home: g.home, awayScore: as, homeScore: hs};
+    const mm = String(row.note || '').match(/Model (\d+(?:\.\d+)?)%/);
+    const pre = mm ? Number(mm[1]) / 100 : null;
+    res.projection = pre === null ? 'Pregame model probability unavailable' : 'Pregame model ' + (pre * 100).toFixed(0) + '% to score';
+    if (!summary) { res.detail = 'Box score unavailable'; return res; }
+    let tds = 0, seen = false;
+    for (const team of ((summary.boxscore || {}).players) || []) {
+      for (const st of team.statistics || []) {
+        const labels = st.labels || st.names || [];
+        for (const a of st.athletes || []) {
+          if (normPlayer((a.athlete || {}).displayName) !== normPlayer(player)) continue;
+          seen = true;
+          if (TD_CATEGORIES.includes(st.name) && labels.includes('TD')) {
+            const v = num((a.stats || [])[labels.indexOf('TD')]);
+            tds += v || 0;
+          }
+        }
+      }
+    }
+    if (tds > 0) {
+      res.status = 'win'; res.decided = true; res.p = 1;
+      res.detail = player + ': ' + tds + ' TD scored';
+      return res;
+    }
+    res.status = 'loss';
+    if (pre !== null && f !== null && pre < 1) {
+      const lam = -Math.log(1 - pre);
+      res.p = 1 - Math.exp(-lam * f);
+    }
+    res.detail = player + ': no TD yet' + (seen ? '' : ' (not in box score yet)')
+      + (f !== null ? ' · ' + Math.round(f * 100) + '% of game left' : '');
+    res.marginToFlip = 1;
+    return res;
+  }
+
   // Color follows the live chance to hit. With no live chance (tennis), fall back to the current state.
   function colorOf(ev, sport, market) {
     if (!ev || !ev.status) return 'grey';
@@ -761,6 +810,15 @@
         const sport = sportOf(lg);
         const found = findTeamGame(scores.team[sport] || [], row);
         if (!found || stateOf(found.game.status) !== 'in') continue;
+        if (lg === 'nfl-td') {
+          if (!(found.game.id in summaries)) {
+            try { summaries[found.game.id] = await espn('football/nfl/summary?event=' + found.game.id); }
+            catch (e) { summaries[found.game.id] = null; }
+          }
+          const ev = evaluateTD(row, found, summaries[found.game.id]);
+          if (ev) live.push({row, ev, sport});
+          continue;
+        }
         if (lg === 'nba-props') {
           if (!(found.game.id in summaries)) {
             try { summaries[found.game.id] = await espn('basketball/nba/summary?event=' + found.game.id); }
@@ -797,7 +855,7 @@
   function pickLabel(row) {
     let pick = String(row.pick || '');
     const line = num(row.line);
-    if (row.market !== 'Moneyline' && line !== null) {
+    if (row.market !== 'Moneyline' && row.market !== 'Anytime TD' && line !== null) {
       const m = pick.match(/([+-]?\d+(?:\.\d+)?)\s*$/);
       if (!m || Number(m[1]) !== line) pick += ' (' + (row.market === 'Spread' ? (line > 0 ? '+' : '') + line : line) + ')';
     }

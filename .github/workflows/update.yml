@@ -53,7 +53,7 @@ jobs:
 
           job_start=$(date +%s)
           deadline=$((job_start + 55 * 60))
-          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html nhl/board.html tennis/board.html tennis/ratings.json cbb/ratings.json nba/ratings.json nhl/ratings.json nhl/goalie_log.csv picks/picks.csv picks/grading_status.json nba-props/board.html nba-props/odds_cache.json nba-props/player_logs.json)
+          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html nhl/board.html tennis/board.html tennis/ratings.json cbb/ratings.json nba/ratings.json nhl/ratings.json nhl/goalie_log.csv picks/picks.csv picks/grading_status.json nba-props/board.html nba-props/odds_cache.json nba-props/player_logs.json nfl-td/board.html nfl-td/odds_cache.json nfl-td/stats_cache.json)
           backup=$(mktemp -d)
           trap 'rm -rf "$backup"' EXIT
           failed_iterations=0
@@ -216,6 +216,11 @@ jobs:
             sleep 12
             echo "--- update_nba_props.py ---"
             run_script update_nba_props.py || true
+            # NFL anytime TD scorers: fetches SharpAPI TD props at most once every
+            # 45 minutes, after waiting for the next clock minute (see update_nfl_td.py).
+            sleep 12
+            echo "--- update_nfl_td.py ---"
+            run_script update_nfl_td.py || true
             echo "--- grade_results.py ---"
             run_script grade_results.py || true
             commit_and_push || iteration_failed=1

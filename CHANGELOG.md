@@ -2,6 +2,18 @@
 
 ## 2026-12-31
 
+### feat: NFL anytime touchdown scorer model and board (nfl-td-v0)
+- **Feasibility:** A temporary diagnostic workflow (since deleted) confirmed the SharpAPI free tier returns the NFL `anytime_touchdown_scorer` market for DraftKings and FanDuel: about 820 player rows across all 16 games, 5 pages of 200. Prices are Yes-only (no "No" side), plus team D/ST rows, which are ignored. `player_touchdowns` is Over-only (0.5 = anytime) and was not used.
+- **Model:** Team implied points come from the DraftKings spread and total on ESPN's public scoreboard (total/2 +/- spread/2). Expected offensive TDs = implied points x 0.1061 (1,163 rushing+receiving TDs / 10,962 points in 2026 regular-season weeks 1-17 on ESPN; defensive and special-teams TDs are excluded by construction). Player share = 50% share of team rushing+receiving TDs + 50% opportunity share (carries + targets, +1 extra weight per red-zone touch and per touch inside the 5, from ESPN play-by-play), recency-weighted with a 5-game half-life, regressed toward a position prior (4 pseudo-games; RB 0.16, WR 0.09, TE 0.07, QB 0.06, FB 0.04, others 0.01, normalized over the team's players). Players with fewer than 4 games are not bet. Players ESPN lists Out, Doubtful, Injured Reserve or suspended, and players no longer on the roster, are removed and their share is redistributed. QB rushing TDs count; passing TDs do not. P(anytime TD) = 1 - exp(-team expected TDs x share).
+- **Edge:** Model probability minus estimated no-vig probability. Because only Yes prices are offered, no-vig is estimated as the implied Yes probability / 1.20 (20% assumed hold). Plays from 4 pp, held for review above 15 pp, grades A+ to C- relative to 4 pp, at most 3 logged plays per game.
+- **Logging & closing:** League `nfl-td`, market `Anytime TD`, pick "Player Anytime TD", model `nfl-td-v0`. Closing prices are snapshotted from pregame rows only and frozen at kickoff; CLV is the change in implied probability in percentage points (positive = beat the close).
+- **Grading:** ESPN NFL box scores: rushing, receiving, kick/punt return, defensive and interception-return TDs count; passing TDs do not. A player not listed in the box score (usually inactive) is left ungraded rather than marked a loss.
+- **Board:** New `nfl-td/board.html` lists plays, review and capped plays, then every game with its implied TDs and top 5 candidates (model %, market %, edge, grade). Final, live (player TD status from the ESPN box score) and record summary sections are included. Linked from `index.html` and the NFL board. `record.html`, `board-record.js`, `board-finals.js` and `board-live.js` treat Anytime TD CLV as percentage points.
+- **SharpAPI budget:** TD odds are downloaded at most once every 45 minutes, after waiting for the next clock minute, with pages 6 seconds apart, and cached in `nfl-td/odds_cache.json`. Season stats are cached in `nfl-td/stats_cache.json` and only new finals are downloaded.
+- **Tests:** `tests/test_nfl_td.py` covers implied points, TD conversion, Poisson probability, hold adjustment, shares, injury redistribution, per-game cap, review limit, CLV sign and grading.
+
+## 2026-12-31
+
 ### fix: grade Diana Marcinkevica and document verified tennis results
 - **Tennis grading:** Diana Marcinkevica ML +200 (vs Sarah Van Emst, UTR PTT Arnhem, Dec 31) is graded a win, 6-4 6-4, from LiveResult. ESPN does not list this UTR match, so the automatic grader skipped it. The other eight finished tennis picks were already graded earlier today; each was re-checked against LiveResult or TennisLive.
 - **Manual results:** `tennis/manual_results.csv` now also has `winner`, `score` (winner's games) and `source_url` columns. The grader still reads `result`, `home_score` and `away_score`.

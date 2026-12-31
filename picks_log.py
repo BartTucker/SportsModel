@@ -198,6 +198,8 @@ def save_picks(league, model_version, recs):
 REVIEW_LIMITS = {"Total": 15.0, "Spread": 10.0, "Moneyline": 15.0}  # Moneyline: percentage points
 # NBA player props (props-v0): edge in probability percentage points.
 REVIEW_LIMITS.update({"Points": 15.0, "Rebounds": 15.0, "Assists": 15.0})
+# NFL anytime touchdown scorers (nfl-td-v0): edge in probability percentage points.
+REVIEW_LIMITS.update({"Anytime TD": 15.0})
 # NHL (nhl-v0): all three markets are in probability percentage points.
 REVIEW_LIMITS_BY_LEAGUE = {"nhl": {"Spread": 15.0, "Total": 15.0, "Moneyline": 15.0}}
 
@@ -237,6 +239,8 @@ GRADE_CUTOFFS = {
     "tennis": {},
     # NBA player props: edge in probability percentage points.
     "nba-props": {"Points": 5.0, "Rebounds": 5.0, "Assists": 5.0},
+    # NFL anytime touchdown scorers: edge in probability percentage points.
+    "nfl-td": {"Anytime TD": 4.0},
 }
 # Moneyline plays use one cutoff for every league: edge in percentage points.
 ML_CUTOFF = 4.0

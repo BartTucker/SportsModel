@@ -290,7 +290,7 @@ def write_html(recs, review=()):
     <div class="meta">Updated """ + updated + """ · Tap anywhere on the card to open the book</div>
     <div class="meta">Grade = size of model edge vs. our cutoff, not a guarantee.</div>
   </header>
-  <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
+  <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a> · <a href="../nfl-td/board.html">NFL anytime TD scorers</a></p>
 """
     if not recs:
         html += '<div class="empty">No clear edges right now. More games appear as lines post.</div>'

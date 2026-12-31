@@ -212,7 +212,7 @@
         const clv = num(r.clv);
         if (clv !== null) {
           s.clv.push(clv);
-          if (r.market === 'Moneyline') s.ml.push(clv);
+          if (r.market === 'Moneyline' || r.market === 'Anytime TD') s.ml.push(clv);
           else s.points.push(clv);
         }
       });
@@ -328,6 +328,12 @@
             }
           }
         }
+      } else if (league === 'nfl-td' || market === 'Anytime TD') {
+        // Yes-only anytime TD prices: compare the implied probability of the price.
+        diff = priceDiff();
+        unit = ' pp';
+        detail = 'Took ' + fmtOdds(num(r.odds)) + ', closed ' + fmtOdds(num(r.close_odds));
+        if (diff === null && stored !== null) diff = stored;
       } else if (league === 'nba-props' || ['Points','Rebounds','Assists'].includes(market)) {
         if (taken !== null && close !== null && Math.abs(taken - close) > 1e-9) {
           // A different prop line: first judge whether the number taken was better.
@@ -387,6 +393,9 @@
       if (market==='Moneyline') {
         taken=odds(price!==null ? price : line);
         closed=odds(close!==null ? close : closePrice);
+      } else if (league==='nfl-td' || market==='Anytime TD') {
+        taken=odds(price);
+        closed=odds(closePrice);
       } else if (league==='nba-props' || ['Points','Rebounds','Assists'].includes(market)) {
         taken=odds(price);
         closed=odds(closePrice);
@@ -483,7 +492,7 @@
       let html = '<div class="scroll recent"><table><thead><tr><th>Pick</th><th>Result</th><th>CLV</th></tr></thead><tbody>';
       rows.forEach(r => {
         const clv = num(r.clv);
-        const clvLabel = clv === null ? '—' : signed(clv) + (r.market === 'Moneyline' ? ' pp' : ' pts');
+        const clvLabel = clv === null ? '—' : signed(clv) + ((r.market === 'Moneyline' || r.market === 'Anytime TD') ? ' pp' : ' pts');
         const hasScore = resultOf(r) && num(r.away_score) !== null && num(r.home_score) !== null;
         const parts = String(r.game || '').split(' @ ');
         const final = hasScore && parts.length === 2
@@ -541,7 +550,7 @@
           ' · ' + esc(r.game) + '</div>' +
           '<div class="muted">' + esc(et(r.event_start_time || r.timestamp_utc)) + '</div>' +
           (score ? '<div class="final-score muted">' + finalScoreHTML(r) + '</div>' + resultDotHTML(r) : '') +
-          (clv !== null ? '<div class="muted">CLV ' + esc(signed(clv) + (r.market === 'Moneyline' ? ' pp' : ' pts')) + '</div>' : '') +
+          (clv !== null ? '<div class="muted">CLV ' + esc(signed(clv) + ((r.market === 'Moneyline' || r.market === 'Anytime TD') ? ' pp' : ' pts')) + '</div>' : '') +
           '</div></li>';
       }).join('') + '</ul>';
     }
