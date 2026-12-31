@@ -1,0 +1,68 @@
+name: Diag NFL TD markets (temporary)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: List NFL market names, books and counts
+        env:
+          SHARPAPI_KEY: ${{ secrets.SHARPAPI_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request, urllib.error, urllib.parse
+          from collections import Counter, defaultdict
+          key = os.environ.get("SHARPAPI_KEY", "")
+          print("key present:", bool(key))
+          def get(path):
+              req = urllib.request.Request("https://api.sharpapi.io/api/v1/" + path, headers={"X-API-Key": key})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r:
+                      return r.status, json.load(r)
+              except urllib.error.HTTPError as e:
+                  try:
+                      body = json.load(e)
+                  except Exception:
+                      body = {}
+                  return e.code, body
+              except Exception as e:
+                  return type(e).__name__, {}
+          st, d = get("markets?league=nfl")
+          rows = d.get("data") or []
+          print("markets?league=nfl status", st, "rows", len(rows), "warning", d.get("filter_warning"))
+          for m in rows:
+              mid = str(m.get("id"))
+              books = m.get("sportsbooks")
+              print("MARKET", mid, "|", m.get("name"), "| events", m.get("event_count"), "| books", ",".join(books or []) if isinstance(books, list) else books)
+          time.sleep(7)
+          cands = [str(m.get("id")) for m in rows if any(t in (str(m.get("id")) + " " + str(m.get("name"))).lower() for t in ("touchdown", "_td", "td_", " td"))]
+          print("TD candidates:", cands)
+          for mid in cands[:4]:
+              time.sleep(7)
+              st, d = get("odds?league=nfl&market=" + urllib.parse.quote(mid) + "&sportsbook=draftkings,fanduel&limit=200")
+              data = d.get("data") or []
+              print("ODDS", mid, "status", st, "rows", len(data), "pagination", {k: v for k, v in (d.get("pagination") or {}).items() if k != "next_cursor"}, "error", d.get("error"))
+              c = Counter()
+              ev = defaultdict(set)
+              live = Counter()
+              for r in data:
+                  b = r.get("sportsbook")
+                  s = str(r.get("selection_type"))
+                  c[(b, s, "main" if r.get("is_main_line") else "alt")] += 1
+                  ev[b].add(r.get("event_id"))
+                  live[bool(r.get("is_live"))] += 1
+              for k, v in sorted(c.items(), key=lambda x: str(x)):
+                  print("   book/selection_type/line-kind", k, v)
+              print("   events per book", {b: len(s) for b, s in ev.items()}, "live flags", dict(live))
+              if data:
+                  print("   row fields:", sorted(data[0].keys()))
+                  ex = data[0]
+                  print("   example selection fields:", {k: ex.get(k) for k in ("selection", "selection_type", "player_name", "line", "market_type")})
+          PY
