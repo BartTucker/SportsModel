@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-30
+
+### feat: +EV / -EV closing-line tags on the record page
+- **What changed:** record.html now labels each pick +EV (green), -EV (red) or Even (gray) against its frozen closing line, or shows a dash when no close has been captured. Tags appear in the clickable overall record, the units list, Latest results and Recent picks. A summary near the top shows beat-the-close counts and percentage, average spread/total CLV, and per-league counts. Flagged picks remain excluded.
+- **Rules:** Spreads and totals use the stored clv (positive = beat the close); any half-point counts. If the line is unchanged, the taken price and closing price are compared. Moneylines use no-vig probabilities when both sides are available, otherwise raw implied probabilities. Props compare a moved line first and prices when the line is unchanged. The breakdown tables' Beat close column uses the same rule.
+- **Tests:** tests/test_record_ev.py runs the page script with Node.js and checks that the HTML escaping is intact.
+
 ## 2026-12-31
 
 ### feat: NBA player props board (props-v0)
