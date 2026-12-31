@@ -640,15 +640,24 @@ def build(rows, now, games, positions, injuries, lines):
     return by_game
 
 
-def select_plays(by_game):
+def select_plays(by_game, logged=None):
+    """Select plays, keeping the per-game cap across runs by counting logged picks."""
     plays, review, capped = [], [], []
     for g in by_game.values():
-        n = 0
+        previous = set()
+        for p in logged or []:
+            if p.get("league") == LEAGUE and not (p.get("flag") or "").strip():
+                if (p.get("event_id") and p.get("event_id") == g.get("event_id")) or p.get("game") == g.get("game"):
+                    previous.add(p.get("pick", ""))
+        n = len(previous)
         for r in g["candidates"]:
             if r["edge"] < EDGE_CUTOFF:
                 continue
             if r["edge"] > REVIEW_LIMIT:
                 review.append(r)
+                continue
+            if r.get("pick") in previous:
+                plays.append(r)
                 continue
             if n >= MAX_PLAYS_PER_GAME:
                 capped.append(r)
@@ -869,7 +878,7 @@ def main():
         by_game = build(rows, now, games, positions, injuries, lines)
     else:
         print("No upcoming NFL anytime TD rows")
-    plays, review, capped = select_plays(by_game)
+    plays, review, capped = select_plays(by_game, read_rows())
     edges = [r["edge"] for g in by_game.values() for r in g["candidates"]]
     median_all = statistics.median(edges) if edges else None
     median_plays = statistics.median([r["edge"] for r in plays]) if plays else None

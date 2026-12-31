@@ -2,6 +2,9 @@
 
 ## 2026-12-31
 
+### fix: keep the NFL TD per-game cap across runs and link the record page
+- The limit of 3 anytime TD plays per game now counts picks already logged for that game, so repeated updates cannot add more than 3. Plays already logged stay visible on the board. The record page links to the NFL anytime TD board and lists NFL-TD in its sport breakdown.
+
 ### feat: NFL anytime touchdown scorer model and board (nfl-td-v0)
 - **Feasibility:** A temporary diagnostic workflow (since deleted) confirmed the SharpAPI free tier returns the NFL `anytime_touchdown_scorer` market for DraftKings and FanDuel: about 820 player rows across all 16 games, 5 pages of 200. Prices are Yes-only (no "No" side), plus team D/ST rows, which are ignored. `player_touchdowns` is Over-only (0.5 = anytime) and was not used.
 - **Model:** Team implied points come from the DraftKings spread and total on ESPN's public scoreboard (total/2 +/- spread/2). Expected offensive TDs = implied points x 0.1061 (1,163 rushing+receiving TDs / 10,962 points in 2026 regular-season weeks 1-17 on ESPN; defensive and special-teams TDs are excluded by construction). Player share = 50% share of team rushing+receiving TDs + 50% opportunity share (carries + targets, +1 extra weight per red-zone touch and per touch inside the 5, from ESPN play-by-play), recency-weighted with a 5-game half-life, regressed toward a position prior (4 pseudo-games; RB 0.16, WR 0.09, TE 0.07, QB 0.06, FB 0.04, others 0.01, normalized over the team's players). Players with fewer than 4 games are not bet. Players ESPN lists Out, Doubtful, Injured Reserve or suspended, and players no longer on the roster, are removed and their share is redistributed. QB rushing TDs count; passing TDs do not. P(anytime TD) = 1 - exp(-team expected TDs x share).

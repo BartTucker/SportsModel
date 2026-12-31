@@ -140,6 +140,16 @@ class OfferTests(unittest.TestCase):
         self.assertEqual([r["edge"] for r in review], [20])
         self.assertEqual([r["edge"] for r in capped], [6])
 
+    def test_cap_counts_previously_logged_plays(self):
+        cands = [{"edge": e, "event_start_time": "2027-01-03T18:00Z", "pick": f"P{i}"}
+                 for i, e in enumerate([9, 8, 7])]
+        by_game = {"e1": {"event_id": "e1", "game": "A @ B", "candidates": cands}}
+        logged = [{"league": "nfl-td", "event_id": "e1", "game": "A @ B", "pick": pick, "flag": ""}
+                  for pick in ("P2", "Old")]
+        plays, review, capped = u.select_plays(by_game, logged)
+        self.assertEqual([r["pick"] for r in plays], ["P0", "P2"])
+        self.assertEqual([r["pick"] for r in capped], ["P1"])
+
 
 class ClosingTests(unittest.TestCase):
     def test_clv_sign(self):
