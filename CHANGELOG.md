@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-31
+
+### feat: refresh NBA ratings from this season's ESPN results (nba-v2)
+- **What changed:** `update_nba.py` used hardcoded offense/defense/pace ratings that were stale and too spread out: the slope of market spread on model spread for the Dec 30-31 games was 0.432. New `build_nba_ratings.py` writes `nba/ratings.json` from completed 2026-27 regular-season games on ESPN's free public scoreboards and box scores (492 games), using the same opponent-adjusted method as CBB with light regression (3 pseudo-games). `update_nba.py` loads that file and keeps the hardcoded ratings only as a fallback. The Update Boards workflow refreshes the ratings once per UTC day without the SharpAPI key and restores the previous file if a refresh fails.
+- **Scale:** Offense and defense are stored as league average + 2 x (additive rating - league average), the scale the unchanged formula pace x (off + opp def) / 2 / 100 expects. The 2.8 home edge is unchanged.
+- **Measured:** Slope of market spread on model spread for 9 games on Dec 30-31 went from 0.432 to 0.968 (0.953 over the 8 games with a spread at build time). Season-to-date margin MAE on 492 completed regular-season games went from 12.44 to 10.77.
+- **Guard:** The daily build compares ESPN market spreads for today and tomorrow with the model and keeps the previous ratings if the slope is below 0.8 with at least 6 games. Tests fail if `nba/ratings.json` has no `spread_slope`, or if it is below 0.8 or above 1.25.
+- **Version:** New NBA picks are logged as `nba-v2`. Cutoffs stay at spread 2.0, total 3.0, moneyline 4.0 pp, and review limits are unchanged.
+
 ## 2026-12-30
 
 ### data: flag pre-calibration cbb-v2 picks as bad_ratings

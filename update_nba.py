@@ -18,8 +18,11 @@ API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
     raise SystemExit("Missing SHARPAPI_KEY environment variable")
 
-# Approximate offensive / defensive rating (points per 100) + pace for quick model
-RATINGS = {
+# Hardcoded fallback ratings, used only if nba/ratings.json is missing or unreadable.
+# The live ratings come from nba/ratings.json, built daily by build_nba_ratings.py
+# from ESPN regular-season games (opponent-adjusted offense, defense and pace,
+# stored on the scale the averaging formula below expects).
+FALLBACK_RATINGS = {
     "Celtics": (122.0, 110.0, 98.0), "Thunder": (120.5, 108.5, 99.0),
     "Nuggets": (119.0, 112.0, 97.0), "Knicks": (118.5, 111.0, 96.5),
     "Cavaliers": (118.0, 111.5, 97.5), "Bucks": (117.5, 113.0, 99.5),
@@ -54,6 +57,28 @@ ALIASES = {
 }
 
 HOME_COURT = 2.8
+MODEL_VERSION = "nba-v2"
+
+
+def _load_ratings(path="nba/ratings.json"):
+    """Return (ratings, built_at). Falls back to the hardcoded ratings."""
+    import json as _json
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = _json.load(f)
+        ratings = {k: (float(v["off"]), float(v["def"]), float(v["pace"]))
+                   for k, v in data["teams"].items()}
+        if len(ratings) < 30:
+            raise ValueError("too few rated teams")
+        return ratings, data.get("built_at", "")
+    except Exception as e:
+        print(f"Warning: could not load {path} ({e}); using fallback hardcoded ratings")
+        return dict(FALLBACK_RATINGS), ""
+
+
+_LOADED_RATINGS = _load_ratings()
+RATINGS = _LOADED_RATINGS[0]
+RATINGS_BUILT_AT = _LOADED_RATINGS[1]
 
 def match_team(name: str):
     n = name.lower()
@@ -331,7 +356,7 @@ def write_html(recs, review=()):
     html += """
   <footer>
     Tap anywhere on a card to open the sportsbook with this bet pre-loaded in your bet slip (when the book supports it).<br>
-    Ratings are early/rough and will improve.
+    Team ratings refresh daily from ESPN regular-season results.
   </footer>
 </body>
 </html>
@@ -349,6 +374,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("nba", "nba-v1", recs)
+    save_picks("nba", MODEL_VERSION, recs)
     from close_lines import update_closing
     update_closing("nba", rows)
