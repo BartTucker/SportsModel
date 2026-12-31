@@ -2,6 +2,16 @@
 
 ## 2026-12-31
 
+### feat: NBA player props board (props-v0)
+- **What changed:** New `update_nba_props.py` builds `nba-props/board.html` for NBA points, rebounds and assists over/unders. Projection = recency-weighted per-minute rate from this season's ESPN game logs (half-life 10 games) x projected minutes (half recency-weighted minutes, half last-5 average), times small opponent pace and points-defense factors from `nba/ratings.json` (capped at +/-8%) and a shrunk home/away factor (capped at +/-6%). Players with fewer than 8 games of 5+ minutes, or listed Out/Doubtful or ruled out on ESPN's injury list, are skipped.
+- **Edge and grades:** Edge is the model probability for the side minus the no-vig market probability, in percentage points. Probabilities use a normal distribution with continuity correction and the player's game-to-game SD (floors: points 3.0, rebounds 1.5, assists 1.2; rebounds and assists at least the Poisson SD). Plays are logged from 5 pp; above 15 pp they are held for review and not logged. Grades use the usual buckets relative to 5 pp, so the highest logged grade is B+ (A- would need 15.5 pp).
+- **Logging:** Picks go to `picks/picks.csv` with league `nba-props`, model_version `props-v0`, market Points/Rebounds/Assists and pick like `Player Over 24.5`. Main lines only, best book per player and stat. `update_nba_props.py` keeps snapshot/close prices for these picks from its cached props download; CLV is in stat units (Over: close - taken, Under: taken - close), and when the line is unchanged the price move is converted at about 0.025 stat per cent.
+- **Grading:** `grade_results.py` grades `nba-props` picks from ESPN box scores (final stat vs line; a player who did not play is graded push, since books void those props).
+- **SharpAPI budget:** Props are downloaded at most once every 50 minutes and only in the first half hour of the hour (or whenever no cache exists), after waiting for the next clock minute so the other boards' requests have left the 12-per-minute window. The download uses `is_main_line=true` (about 3 pages of 200) and is capped at 8 pages, 6 seconds apart. Cached in `nba-props/odds_cache.json`; gamelogs are cached per ET day in `nba-props/player_logs.json`.
+- **Site:** `index.html` and the NBA board link to the props board. The record page's By market table adds Points, Rebounds and Assists once such picks exist; By sport already lists any league.
+
+## 2026-12-31
+
 ### data: flag nba-v1 picks for Dec 31 games as bad_ratings
 - **What changed:** Set flag=bad_ratings on the 11 nba-v1 picks logged for Dec 31 games with the old hardcoded NBA ratings. Rockets @ Warriors picks and all nba-v2 picks are unchanged.
 

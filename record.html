@@ -507,7 +507,7 @@
         if (lg && !sports.includes(lg)) sports.push(lg);
       });
       html += breakdown('By sport', 'Sport', rows, sports, r => String(r.league || '').toUpperCase());
-      html += breakdown('By market', 'Market', rows, ['Spread','Total','Moneyline'], r => r.market);
+      html += breakdown('By market', 'Market', rows, ['Spread','Total','Moneyline','Points','Rebounds','Assists'].filter(m => ['Spread','Total','Moneyline'].includes(m) || rows.some(r => r.market === m)), r => r.market);
       html += breakdown('By grade', 'Grade', rows, GRADES.concat(['Ungraded']), gradeOf);
       html += '<p class="muted" style="margin-top:10px;">CLV: pts = points for spreads and totals; pp = implied-probability percentage points for moneylines. Positive CLV beat the closing line.</p>';
       document.getElementById('live').innerHTML = html;

@@ -196,6 +196,8 @@ def save_picks(league, model_version, recs):
 
 # Guardrail: an edge this large is more likely a data or model error than a real edge.
 REVIEW_LIMITS = {"Total": 15.0, "Spread": 10.0, "Moneyline": 15.0}  # Moneyline: percentage points
+# NBA player props (props-v0): edge in probability percentage points.
+REVIEW_LIMITS.update({"Points": 15.0, "Rebounds": 15.0, "Assists": 15.0})
 
 
 def needs_review(r):
@@ -225,6 +227,8 @@ GRADE_CUTOFFS = {
     "nfl": {"Spread": 1.5, "Total": 2.5},
     "cfb": {"Spread": 2.0, "Total": 3.0},
     "tennis": {},
+    # NBA player props: edge in probability percentage points.
+    "nba-props": {"Points": 5.0, "Rebounds": 5.0, "Assists": 5.0},
 }
 # Moneyline plays use one cutoff for every league: edge in percentage points.
 ML_CUTOFF = 4.0

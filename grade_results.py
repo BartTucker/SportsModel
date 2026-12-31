@@ -420,6 +420,82 @@ def grade_tennis_row(row, ev, comp, c_away, c_home, away, home):
     return home_sets, away_sets, ("win" if picked_won else "loss")
 
 
+PROP_MARKETS = {"Points": "PTS", "Rebounds": "REB", "Assists": "AST"}
+_PROP_PICK = re.compile(r"^(.*?)\s+(Over|Under)\s+([+-]?\d+(?:\.\d+)?)\s*$", re.I)
+_SUMMARIES = {}
+
+
+def _norm_player(name):
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(name or ""))
+    t = "".join(ch for ch in t if not unicodedata.combining(ch)).lower()
+    t = t.replace(".", "").replace("'", "").replace("\u2019", "").replace("-", " ")
+    return " ".join(p for p in t.split() if p not in ("jr", "sr", "ii", "iii", "iv", "v"))
+
+
+def fetch_summary(event_id):
+    if event_id in _SUMMARIES:
+        return _SUMMARIES[event_id]
+    last = None
+    for host in ("site.api.espn.com", "site.web.api.espn.com"):
+        url = f"https://{host}/apis/site/v2/sports/basketball/nba/summary?event={event_id}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.load(resp)
+            _SUMMARIES[event_id] = data
+            return data
+        except Exception as e:
+            last = e
+    raise Skip(f"ESPN box score unavailable: {type(last).__name__}")
+
+
+def prop_stat(summary, player, market):
+    """Return (stat, did_not_play) for player from an ESPN NBA box score."""
+    label = PROP_MARKETS[market]
+    want = _norm_player(player)
+    found = []
+    for team in (summary.get("boxscore") or {}).get("players") or []:
+        for st in team.get("statistics") or []:
+            labels = st.get("labels") or st.get("names") or []
+            if label not in labels or "MIN" not in labels:
+                continue
+            for a in st.get("athletes") or []:
+                nm = _norm_player((a.get("athlete") or {}).get("displayName"))
+                if nm != want:
+                    continue
+                stats = a.get("stats") or []
+                dnp = bool(a.get("didNotPlay")) or not stats
+                if not dnp:
+                    mins = number(str(stats[labels.index("MIN")]).split(":")[0])
+                    dnp = mins is None or mins <= 0
+                val = None if dnp else number(stats[labels.index(label)])
+                found.append((val, dnp))
+    if len(found) != 1:
+        raise Skip("player not found exactly once in the box score")
+    return found[0]
+
+
+def grade_prop_row(row, event, comp, sides, summary=None):
+    """Grade an NBA player prop. Returns (home_score, away_score, result, stat)."""
+    market = row.get("market", "")
+    if market not in PROP_MARKETS:
+        raise Skip(f"unrecognized prop market {market!r}")
+    m = _PROP_PICK.match((row.get("pick") or "").strip())
+    if not m:
+        raise Skip("prop pick is not 'Player Over/Under line'")
+    line = taken_line(row)
+    home_score = score(sides["home"])
+    away_score = score(sides["away"])
+    if summary is None:
+        summary = fetch_summary(str(event.get("id")))
+    stat, dnp = prop_stat(summary, m.group(1), market)
+    if dnp or stat is None:
+        return home_score, away_score, "push", None  # books void props for players who do not play
+    diff = stat - line if m.group(2).lower() == "over" else line - stat
+    return home_score, away_score, outcome(diff), stat
+
+
 def grade_rows(rows, now=None, boards=None):
     now = now or datetime.now(timezone.utc)
     boards = boards or Scoreboards()
@@ -436,7 +512,7 @@ def grade_rows(rows, now=None, boards=None):
             if start >= now:
                 continue
             league = (row.get("league") or "").strip().lower()
-            if league != "tennis" and league not in ESPN:
+            if league not in ("tennis", "nba-props") and league not in ESPN:
                 raise Skip("unsupported league")
             parts = (row.get("game") or "").split(" @ ")
             if len(parts) != 2 or not all(p.strip() for p in parts):
@@ -452,6 +528,17 @@ def grade_rows(rows, now=None, boards=None):
                     continue
                 else:
                     home_score, away_score, result = grade_tennis_row(row, event, comp, c_away, c_home, away, home)
+            elif league == "nba-props":
+                matcher = load_matcher("nba")
+                if norm(away) == norm(home):
+                    raise Skip("away and home teams are identical")
+                event, comp, sides = find_game(boards, "nba", start, away, home, matcher)
+                if not is_final(event, comp):
+                    status = (comp.get("status") or event.get("status") or {}).get("type") or {}
+                    print(f"Pending grading {label} | {status.get('name') or 'not final'}")
+                    continue
+                home_score, away_score, result, stat = grade_prop_row(row, event, comp, sides)
+                print(f"Prop stat {label} | {row.get('market')} {stat if stat is not None else 'DNP'}")
             else:
                 matcher = load_matcher(league)
                 if norm(away) == norm(home):
