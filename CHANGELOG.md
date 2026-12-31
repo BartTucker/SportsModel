@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-31
+
+### feat: live plays tracker on the boards and record page
+- **What changed:** New shared `board-live.js` adds a "Live plays" section just above Final on each board (cbb, nba, nfl, cfb, tennis, nba-props; a future NHL board gets it through `final_section.py`) and just below "Live record" on record.html. It lists every clean (unflagged), ungraded logged play whose game has started, using ESPN's public scoreboard (and the NBA box score for props) fetched in the browser and refreshed every 45 seconds. Once a game is final the play leaves Live and shows in the existing Final section. The section stays hidden when nothing is live.
+- **Each live play shows:** the pick, odds and grade; the live score and clock/period; the pregame model projection from the logged note; a live chance to hit with a colored bar; and units if the game ended now plus expected units.
+- **Live chance:** spreads and moneylines treat the final margin as normal around the current margin plus the pregame projected margin times the fraction of the game remaining, with SD = sport SD x sqrt(fraction remaining) (NBA 12, CBB 11, NFL 13.5, CFB 16). Totals use the current total plus the pregame projected total times the fraction remaining. NHL uses Poisson remaining goals. Props read the player's live stat from the ESPN box score and pace it to the end, blending the pregame per-minute rate with the live rate. Halftime counts as half remaining; overtime uses only the time left in the overtime period.
+- **Colors:** green when the play is ahead if it ended now, red when behind, yellow when close (within one possession, one score or one goal of flipping, or a live chance between 40% and 60%). A total or prop that is already decided is green or red.
+- **Units:** same flat 1u stake as the record page. If it ended now: a win pays the logged odds (odds/100, or 100/|odds| for negative odds), a loss is -1u, a push is 0. Expected units = live chance x win payout - (1 - live chance) x 1u. The summary at the top shows the total if everything ended now, total expected units, and a projected day total: today's (ET) graded clean units plus live expected units (that board's league on a board, all sports on the record page).
+- **Tests:** tests/test_live_probs.js (node --test) covers the probability math, clock fractions, units and note parsing.
+
 ## 2026-12-30
 
 ### feat: show taken and closing numbers on each record play
