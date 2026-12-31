@@ -45,6 +45,11 @@ from datetime import datetime, timezone
 from picks_log import read_rows, write_rows, side_of, PICKS_FILE, implied_prob, novig_prob
 
 MARKET_TYPES = {"Spread": "point_spread", "Total": "total_points", "Moneyline": "moneyline"}
+MARKET_TYPE_ALIASES = {
+    "Spread": ("point_spread", "puck_line"),
+    "Total": ("total_points", "total_goals"),
+    "Moneyline": ("moneyline",),
+}
 
 
 def _parse_time(s):
@@ -117,7 +122,7 @@ def _spread_side(r, pick, side):
     def aliases(team):
         names = {team}
         words = team.split()
-        if pick.get("league") in ("nfl", "nba") and len(words) > 1:
+        if pick.get("league") in ("nfl", "nba", "nhl") and len(words) > 1:
             names.add(words[-1])
             names.add(" ".join(words[:-1]))
         return names
@@ -129,7 +134,7 @@ def _spread_side(r, pick, side):
 
 def _find_price(rows, pick):
     """Current main line/odds for this pick's side, preferring the pick's book."""
-    mt = MARKET_TYPES.get(pick.get("market"))
+    mts = MARKET_TYPE_ALIASES.get(pick.get("market"), ())
     side = side_of(pick.get("market", ""), pick.get("pick", ""))
     book = (pick.get("book") or "").lower()
     best = None
@@ -137,7 +142,7 @@ def _find_price(rows, pick):
     for r in _game_rows(rows, pick.get("game", "")):
         if not r.get("is_main_line") or r.get("is_live"):
             continue
-        if r.get("market_type") != mt or r.get("line") is None:
+        if r.get("market_type") not in mts or r.get("line") is None:
             continue
         rbook = (r.get("sportsbook") or "").lower()
         is_same = rbook == book
@@ -159,14 +164,14 @@ def _find_price(rows, pick):
     return best if best is not None else fallback
 
 
-def _fetch_event_odds(event_id, market):
+def _fetch_event_odds(event_id, market, league=None):
     """Get one event's pregame odds when the capped league download missed them."""
     key = os.environ.get("SHARPAPI_KEY", "")
     if not key or not event_id or market not in MARKET_TYPES:
         return []
     query = urllib.parse.urlencode({
         "sportsbook": "draftkings,fanduel",
-        "market": MARKET_TYPES[market],
+        "market": ("puck_line" if league == "nhl" and market == "Spread" else "total_goals" if league == "nhl" and market == "Total" else MARKET_TYPES[market]),
         "is_live": "false",
     })
     url = ("https://api.sharpapi.io/api/v1/events/"
