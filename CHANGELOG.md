@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-30
+
+### feat: NHL starting-goalie confirmation (nhl-v0)
+- **ESPN:** Scoreboard competitors list probableStartingGoalie with status Expected or Confirmed. Daily ratings now also store roster goalie season shots against and saves from ESPN.
+- **Adjustment:** When a starter is used, the opponent's expected regulation goals change by (team regressed SV% - starter regressed SV%) x 28 shots, capped at +/-0.40 goals. Goalie SV% is regressed with 900 prior shots toward the league average; the team's goalie usage is regressed with 300 prior shots. Poisson pricing is unchanged.
+- **Logging:** If both starters are not confirmed, qualifying plays show as "Tentative — waiting on starting goalies" and are not logged. Once both are confirmed, the play is repriced and logged only if the edge is still at least 4 pp and at most 15 pp. From 30 minutes before puck drop, listed probable/expected starters are used; if none are listed, team-average goalies are used and noted.
+- **Existing picks:** Before puck drop, once a logged NHL pick's goalies are usable, it is repriced. If it no longer clears 4 pp or exceeds 15 pp, flag is set to goalie_change and the change is appended to nhl/goalie_log.csv. Flagged rows stay excluded from the record, boards, and live tracker, and are ignored by dedup so a play can log again if it requalifies.
+
 ## 2026-12-31
 
 ### feat: per-league record summary at the top of each board; live colors by chance to hit
