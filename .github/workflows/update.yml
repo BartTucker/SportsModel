@@ -53,7 +53,7 @@ jobs:
 
           job_start=$(date +%s)
           deadline=$((job_start + 55 * 60))
-          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html nhl/board.html tennis/board.html tennis/ratings.json cbb/ratings.json nba/ratings.json nhl/ratings.json picks/picks.csv picks/grading_status.json nba-props/board.html nba-props/odds_cache.json nba-props/player_logs.json)
+          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html nhl/board.html tennis/board.html tennis/ratings.json cbb/ratings.json nba/ratings.json nhl/ratings.json nhl/goalie_log.csv picks/picks.csv picks/grading_status.json nba-props/board.html nba-props/odds_cache.json nba-props/player_logs.json)
           backup=$(mktemp -d)
           trap 'rm -rf "$backup"' EXIT
           failed_iterations=0
