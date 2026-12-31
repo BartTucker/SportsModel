@@ -1,5 +1,5 @@
 {
-  "built_at": "2026-12-31T04:11:32Z",
+  "built_at": "2026-12-31T04:29:06Z",
   "source": "ESPN NHL regular-season scoreboards",
   "games": 631,
   "regress_games": 25.0,
@@ -12,8 +12,8 @@
   "en_tie": 0.2,
   "calibration": {
     "ml_games": 8,
-    "ml_slope": 1.033,
-    "ml_mae_pp": 2.42,
+    "ml_slope": 1.03,
+    "ml_mae_pp": 2.5,
     "total_games": 8,
     "avg_total_diff": 0.015
   },
@@ -305,6 +305,620 @@
       "gf": 2.9812,
       "ga": 3.0435,
       "gp": 41
+    }
+  },
+  "goalies": {
+    "season": 2027,
+    "league_sv": 0.89218,
+    "goalies": {
+      "4588165": {
+        "name": "Lukas Dostal",
+        "team": "Anaheim Ducks",
+        "gp": 21.0,
+        "gs": 19.0,
+        "sa": 481.0,
+        "sv": 409.0
+      },
+      "3151137": {
+        "name": "Ville Husso",
+        "team": "Anaheim Ducks",
+        "gp": 17.0,
+        "gs": 14.0,
+        "sa": 370.0,
+        "sv": 325.0
+      },
+      "4392765": {
+        "name": "Michael DiPietro",
+        "team": "Boston Bruins",
+        "gp": 14.0,
+        "gs": 12.0,
+        "sa": 386.0,
+        "sv": 357.0
+      },
+      "4712036": {
+        "name": "Jeremy Swayman",
+        "team": "Boston Bruins",
+        "gp": 27.0,
+        "gs": 27.0,
+        "sa": 725.0,
+        "sv": 640.0
+      },
+      "4736758": {
+        "name": "Colten Ellis",
+        "team": "Buffalo Sabres",
+        "gp": 16.0,
+        "gs": 15.0,
+        "sa": 389.0,
+        "sv": 343.0
+      },
+      "4233889": {
+        "name": "Ukko-Pekka Luukkonen",
+        "team": "Buffalo Sabres",
+        "gp": 22.0,
+        "gs": 21.0,
+        "sa": 583.0,
+        "sv": 519.0
+      },
+      "3654006": {
+        "name": "Alex Lyon",
+        "team": "Buffalo Sabres",
+        "gp": 5.0,
+        "gs": 4.0,
+        "sa": 136.0,
+        "sv": 122.0
+      },
+      "4319911": {
+        "name": "Devin Cooley",
+        "team": "Calgary Flames",
+        "gp": 17.0,
+        "gs": 17.0,
+        "sa": 471.0,
+        "sv": 421.0
+      },
+      "4587952": {
+        "name": "Dustin Wolf",
+        "team": "Calgary Flames",
+        "gp": 25.0,
+        "gs": 22.0,
+        "sa": 689.0,
+        "sv": 610.0
+      },
+      "4996097": {
+        "name": "Brandon Bussi",
+        "team": "Carolina Hurricanes",
+        "gp": 16.0,
+        "gs": 16.0,
+        "sa": 409.0,
+        "sv": 369.0
+      },
+      "4565259": {
+        "name": "Pyotr Kochetkov",
+        "team": "Carolina Hurricanes",
+        "gp": 23.0,
+        "gs": 23.0,
+        "sa": 471.0,
+        "sv": 429.0
+      },
+      "4697450": {
+        "name": "Drew Commesso",
+        "team": "Chicago Blackhawks",
+        "gp": 8.0,
+        "gs": 6.0,
+        "sa": 195.0,
+        "sv": 177.0
+      },
+      "4565234": {
+        "name": "Spencer Knight",
+        "team": "Chicago Blackhawks",
+        "gp": 28.0,
+        "gs": 28.0,
+        "sa": 781.0,
+        "sv": 690.0
+      },
+      "3904177": {
+        "name": "Mackenzie Blackwood",
+        "team": "Colorado Avalanche",
+        "gp": 20.0,
+        "gs": 19.0,
+        "sa": 512.0,
+        "sv": 464.0
+      },
+      "5216913": {
+        "name": "Ilya Nabokov",
+        "team": "Colorado Avalanche",
+        "gp": 5.0,
+        "gs": 5.0,
+        "sa": 137.0,
+        "sv": 123.0
+      },
+      "5622": {
+        "name": "Scott Wedgewood",
+        "team": "Colorado Avalanche",
+        "gp": 14.0,
+        "gs": 14.0,
+        "sa": 372.0,
+        "sv": 330.0
+      },
+      "4894366": {
+        "name": "Jet Greaves",
+        "team": "Columbus Blue Jackets",
+        "gp": 21.0,
+        "gs": 20.0,
+        "sa": 573.0,
+        "sv": 508.0
+      },
+      "5734": {
+        "name": "Cam Talbot",
+        "team": "Columbus Blue Jackets",
+        "gp": 21.0,
+        "gs": 19.0,
+        "sa": 538.0,
+        "sv": 481.0
+      },
+      "3025540": {
+        "name": "Casey DeSmith",
+        "team": "Dallas Stars",
+        "gp": 10.0,
+        "gs": 9.0,
+        "sa": 220.0,
+        "sv": 192.0
+      },
+      "4196914": {
+        "name": "Jake Oettinger",
+        "team": "Dallas Stars",
+        "gp": 30.0,
+        "gs": 29.0,
+        "sa": 696.0,
+        "sv": 629.0
+      },
+      "2590824": {
+        "name": "John Gibson",
+        "team": "Detroit Red Wings",
+        "gp": 19.0,
+        "gs": 18.0,
+        "sa": 410.0,
+        "sv": 351.0
+      },
+      "5302578": {
+        "name": "Michal Postava",
+        "team": "Detroit Red Wings",
+        "gp": 9.0,
+        "gs": 7.0,
+        "sa": 207.0,
+        "sv": 194.0
+      },
+      "4587994": {
+        "name": "Daniil Tarasov",
+        "team": "Detroit Red Wings",
+        "gp": 17.0,
+        "gs": 15.0,
+        "sa": 393.0,
+        "sv": 349.0
+      },
+      "2517899": {
+        "name": "Frederik Andersen",
+        "team": "Edmonton Oilers",
+        "gp": 0,
+        "gs": 0,
+        "sa": 0,
+        "sv": 0
+      },
+      "3042020": {
+        "name": "Tristan Jarry",
+        "team": "Edmonton Oilers",
+        "gp": 15.0,
+        "gs": 15.0,
+        "sa": 408.0,
+        "sv": 371.0
+      },
+      "4894487": {
+        "name": "Devon Levi",
+        "team": "Edmonton Oilers",
+        "gp": 24.0,
+        "gs": 24.0,
+        "sa": 634.0,
+        "sv": 575.0
+      },
+      "3069614": {
+        "name": "Matt Tomkins",
+        "team": "Edmonton Oilers",
+        "gp": 2.0,
+        "gs": 2.0,
+        "sa": 50.0,
+        "sv": 44.0
+      },
+      "5206956": {
+        "name": "Cooper Black",
+        "team": "Florida Panthers",
+        "gp": 1.0,
+        "gs": 1.0,
+        "sa": 21.0,
+        "sv": 18.0
+      },
+      "5452": {
+        "name": "Jacob Markstrom",
+        "team": "Florida Panthers",
+        "gp": 25.0,
+        "gs": 25.0,
+        "sa": 644.0,
+        "sv": 581.0
+      },
+      "4587845": {
+        "name": "Akira Schmid",
+        "team": "Florida Panthers",
+        "gp": 15.0,
+        "gs": 14.0,
+        "sa": 380.0,
+        "sv": 338.0
+      },
+      "3036851": {
+        "name": "Anton Forsberg",
+        "team": "Los Angeles Kings",
+        "gp": 17.0,
+        "gs": 15.0,
+        "sa": 431.0,
+        "sv": 392.0
+      },
+      "5216932": {
+        "name": "Carter George",
+        "team": "Los Angeles Kings",
+        "gp": 1.0,
+        "gs": 1.0,
+        "sa": 29.0,
+        "sv": 26.0
+      },
+      "2610321": {
+        "name": "Darcy Kuemper",
+        "team": "Los Angeles Kings",
+        "gp": 21.0,
+        "gs": 21.0,
+        "sa": 562.0,
+        "sv": 499.0
+      },
+      "4272674": {
+        "name": "Filip Gustavsson",
+        "team": "Minnesota Wild",
+        "gp": 7.0,
+        "gs": 6.0,
+        "sa": 125.0,
+        "sv": 105.0
+      },
+      "4874737": {
+        "name": "Jesper Wallstedt",
+        "team": "Minnesota Wild",
+        "gp": 33.0,
+        "gs": 32.0,
+        "sa": 822.0,
+        "sv": 743.0
+      },
+      "4697686": {
+        "name": "Jakub Dobes",
+        "team": "Montreal Canadiens",
+        "gp": 17.0,
+        "gs": 17.0,
+        "sa": 436.0,
+        "sv": 382.0
+      },
+      "5188437": {
+        "name": "Jacob Fowler",
+        "team": "Montreal Canadiens",
+        "gp": 24.0,
+        "gs": 24.0,
+        "sa": 672.0,
+        "sv": 609.0
+      },
+      "4393408": {
+        "name": "Justus Annunen",
+        "team": "Nashville Predators",
+        "gp": 12.0,
+        "gs": 10.0,
+        "sa": 293.0,
+        "sv": 258.0
+      },
+      "3042109": {
+        "name": "Juuse Saros",
+        "team": "Nashville Predators",
+        "gp": 30.0,
+        "gs": 29.0,
+        "sa": 844.0,
+        "sv": 767.0
+      },
+      "5111": {
+        "name": "Jake Allen",
+        "team": "New Jersey Devils",
+        "gp": 15.0,
+        "gs": 14.0,
+        "sa": 391.0,
+        "sv": 342.0
+      },
+      "3020225": {
+        "name": "Connor Hellebuyck",
+        "team": "New Jersey Devils",
+        "gp": 23.0,
+        "gs": 23.0,
+        "sa": 578.0,
+        "sv": 521.0
+      },
+      "3151981": {
+        "name": "Ilya Sorokin",
+        "team": "New York Islanders",
+        "gp": 27.0,
+        "gs": 26.0,
+        "sa": 773.0,
+        "sv": 710.0
+      },
+      "3759": {
+        "name": "Semyon Varlamov",
+        "team": "New York Islanders",
+        "gp": 16.0,
+        "gs": 14.0,
+        "sa": 393.0,
+        "sv": 352.0
+      },
+      "4697705": {
+        "name": "Dylan Garand",
+        "team": "New York Rangers",
+        "gp": 24.0,
+        "gs": 21.0,
+        "sa": 591.0,
+        "sv": 531.0
+      },
+      "3069266": {
+        "name": "Joonas Korpisalo",
+        "team": "New York Rangers",
+        "gp": 13.0,
+        "gs": 13.0,
+        "sa": 375.0,
+        "sv": 335.0
+      },
+      "3151297": {
+        "name": "Igor Shesterkin",
+        "team": "New York Rangers",
+        "gp": 5.0,
+        "gs": 5.0,
+        "sa": 109.0,
+        "sv": 101.0
+      },
+      "4894729": {
+        "name": "Arvid Soderblom",
+        "team": "New York Rangers",
+        "gp": 5.0,
+        "gs": 4.0,
+        "sa": 133.0,
+        "sv": 112.0
+      },
+      "4587815": {
+        "name": "Samuel Ersson",
+        "team": "Ottawa Senators",
+        "gp": 14.0,
+        "gs": 11.0,
+        "sa": 327.0,
+        "sv": 288.0
+      },
+      "3069285": {
+        "name": "Linus Ullmark",
+        "team": "Ottawa Senators",
+        "gp": 25.0,
+        "gs": 25.0,
+        "sa": 611.0,
+        "sv": 567.0
+      },
+      "3942459": {
+        "name": "Dan Vladar",
+        "team": "Philadelphia Flyers",
+        "gp": 16.0,
+        "gs": 16.0,
+        "sa": 425.0,
+        "sv": 376.0
+      },
+      "4271575": {
+        "name": "Joseph Woll",
+        "team": "Philadelphia Flyers",
+        "gp": 24.0,
+        "gs": 24.0,
+        "sa": 673.0,
+        "sv": 603.0
+      },
+      "5188366": {
+        "name": "Sergei Murashov",
+        "team": "Pittsburgh Penguins",
+        "gp": 17.0,
+        "gs": 17.0,
+        "sa": 498.0,
+        "sv": 442.0
+      },
+      "4576894": {
+        "name": "Arturs Silovs",
+        "team": "Pittsburgh Penguins",
+        "gp": 22.0,
+        "gs": 22.0,
+        "sa": 581.0,
+        "sv": 507.0
+      },
+      "4697394": {
+        "name": "Yaroslav Askarov",
+        "team": "San Jose Sharks",
+        "gp": 27.0,
+        "gs": 26.0,
+        "sa": 733.0,
+        "sv": 650.0
+      },
+      "3042057": {
+        "name": "Eric Comrie",
+        "team": "San Jose Sharks",
+        "gp": 1.0,
+        "gs": 1.0,
+        "sa": 25.0,
+        "sv": 20.0
+      },
+      "3114994": {
+        "name": "Alex Nedeljkovic",
+        "team": "San Jose Sharks",
+        "gp": 18.0,
+        "gs": 16.0,
+        "sa": 521.0,
+        "sv": 465.0
+      },
+      "3942073": {
+        "name": "Joey Daccord",
+        "team": "Seattle Kraken",
+        "gp": 19.0,
+        "gs": 16.0,
+        "sa": 468.0,
+        "sv": 409.0
+      },
+      "5657": {
+        "name": "Philipp Grubauer",
+        "team": "Seattle Kraken",
+        "gp": 21.0,
+        "gs": 18.0,
+        "sa": 550.0,
+        "sv": 492.0
+      },
+      "5080225": {
+        "name": "Nikke Kokko",
+        "team": "Seattle Kraken",
+        "gp": 4.0,
+        "gs": 3.0,
+        "sa": 106.0,
+        "sv": 94.0
+      },
+      "2590874": {
+        "name": "Jordan Binnington",
+        "team": "St. Louis Blues",
+        "gp": 12.0,
+        "gs": 11.0,
+        "sa": 354.0,
+        "sv": 301.0
+      },
+      "4587909": {
+        "name": "Joel Hofer",
+        "team": "St. Louis Blues",
+        "gp": 30.0,
+        "gs": 30.0,
+        "sa": 873.0,
+        "sv": 800.0
+      },
+      "5174160": {
+        "name": "Dennis Hildeby",
+        "team": "Tampa Bay Lightning",
+        "gp": 13.0,
+        "gs": 11.0,
+        "sa": 328.0,
+        "sv": 291.0
+      },
+      "2976847": {
+        "name": "Andrei Vasilevskiy",
+        "team": "Tampa Bay Lightning",
+        "gp": 28.0,
+        "gs": 28.0,
+        "sa": 667.0,
+        "sv": 598.0
+      },
+      "5571": {
+        "name": "Sergei Bobrovsky",
+        "team": "Toronto Maple Leafs",
+        "gp": 20.0,
+        "gs": 20.0,
+        "sa": 587.0,
+        "sv": 518.0
+      },
+      "3067313": {
+        "name": "Anthony Stolarz",
+        "team": "Toronto Maple Leafs",
+        "gp": 21.0,
+        "gs": 21.0,
+        "sa": 619.0,
+        "sv": 562.0
+      },
+      "4874732": {
+        "name": "Sebastian Cossa",
+        "team": "Utah Mammoth",
+        "gp": 15.0,
+        "gs": 13.0,
+        "sa": 342.0,
+        "sv": 298.0
+      },
+      "3942065": {
+        "name": "Karel Vejmelka",
+        "team": "Utah Mammoth",
+        "gp": 29.0,
+        "gs": 28.0,
+        "sa": 698.0,
+        "sv": 618.0
+      },
+      "3096217": {
+        "name": "Thatcher Demko",
+        "team": "Vancouver Canucks",
+        "gp": 0,
+        "gs": 0,
+        "sa": 0,
+        "sv": 0
+      },
+      "4341584": {
+        "name": "Kevin Lankinen",
+        "team": "Vancouver Canucks",
+        "gp": 16.0,
+        "gs": 13.0,
+        "sa": 377.0,
+        "sv": 317.0
+      },
+      "4894703": {
+        "name": "Leevi Merilainen",
+        "team": "Vancouver Canucks",
+        "gp": 28.0,
+        "gs": 26.0,
+        "sa": 774.0,
+        "sv": 683.0
+      },
+      "4064582": {
+        "name": "Carter Hart",
+        "team": "Vegas Golden Knights",
+        "gp": 21.0,
+        "gs": 21.0,
+        "sa": 532.0,
+        "sv": 471.0
+      },
+      "3939714": {
+        "name": "Adin Hill",
+        "team": "Vegas Golden Knights",
+        "gp": 21.0,
+        "gs": 20.0,
+        "sa": 531.0,
+        "sv": 480.0
+      },
+      "3095975": {
+        "name": "Charlie Lindgren",
+        "team": "Washington Capitals",
+        "gp": 8.0,
+        "gs": 6.0,
+        "sa": 185.0,
+        "sv": 157.0
+      },
+      "4272888": {
+        "name": "Logan Thompson",
+        "team": "Washington Capitals",
+        "gp": 30.0,
+        "gs": 30.0,
+        "sa": 727.0,
+        "sv": 649.0
+      },
+      "4697683": {
+        "name": "Nico Daws",
+        "team": "Winnipeg Jets",
+        "gp": 4.0,
+        "gs": 4.0,
+        "sa": 86.0,
+        "sv": 75.0
+      },
+      "4268767": {
+        "name": "Stuart Skinner",
+        "team": "Winnipeg Jets",
+        "gp": 28.0,
+        "gs": 28.0,
+        "sa": 753.0,
+        "sv": 671.0
+      }
     }
   }
 }
