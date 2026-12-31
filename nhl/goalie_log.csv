@@ -2,3 +2,4 @@ timestamp_utc,pick_id,game,pick,basis,edge_pp,flag
 2026-12-31T04:41:28Z,nhl|nhl_avalanche_utahmammoth_2026-12-31_b3|Spread|Colorado Avalanche,Colorado Avalanche @ Utah Mammoth,Colorado Avalanche -1.5,confirmed,-0.3,goalie_change
 2026-12-31T16:51:53Z,nhl|nhl_bluejackets_capitals_2026-12-31_b2|Moneyline|Washington Capitals,Washington Capitals @ Columbus Blue Jackets,Washington Capitals ML,confirmed,3.9,goalie_change
 2026-12-31T18:32:18Z,nhl|nhl_canadiens_lightning_2026-12-31_b2|Total|Over,Montreal Canadiens @ Tampa Bay Lightning,Over 5.5,probable,-1.5,goalie_change
+2026-12-31T18:42:19Z,nhl|nhl_rangers_stars_2026-12-31_b3|Moneyline|New York Rangers,New York Rangers @ Dallas Stars,New York Rangers ML,confirmed,2.9,goalie_change
