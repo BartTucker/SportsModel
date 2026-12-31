@@ -26,6 +26,7 @@ ESPN = {
     "cfb": ("football/college-football", "80", 1000),
     "nfl": ("football/nfl", None, 1000),
     "nba": ("basketball/nba", None, 1000),
+    "nhl": ("hockey/nhl", None, 1000),
     "cbb": ("basketball/mens-college-basketball", "50", 500),
     "tennis_atp": ("tennis/atp", None, 500),
     "tennis_wta": ("tennis/wta", None, 500),
@@ -127,7 +128,7 @@ def same_team(name, team, league, matcher):
     if not n:
         return False
     fields = ["location", "displayName", "shortDisplayName"]
-    if league in ("nfl", "nba"):
+    if league in ("nfl", "nba", "nhl"):
         fields.append("name")
     names = [str(team[k]) for k in fields if team.get(k)]
     key = matcher(str(name))
