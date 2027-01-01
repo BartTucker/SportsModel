@@ -1,5 +1,14 @@
 # Changelog
 
+## 2027-01-01
+
+### tune: tighten NBA player props filters (props-v1)
+- **Reason:** On Dec 31, 2026, props-v0 logged 231 plays and went 115-108-8 for -7.2 units. Plays with edges under 10 pp went 77-79 (-13.8 units); plays with edges from 10 to under 15 pp went 37-27 (+7.7 units). This change reduces the number of thin-edge and correlated props.
+- **Filters:** New picks are logged as `props-v1`. Logging and showing a play now requires at least a 10.0 pp edge (previously 5 pp). Edges above 15 pp are still held for review and not logged.
+- **Caps:** Highest edge first, with at most 1 prop per player per slate day, 3 per game and 20 per slate day (ET). Existing unflagged logged picks count toward these caps across repeated workflow runs. Letter grades remain on the original props scale for comparability.
+- **Previous picks:** The first update flags props-v0 picks with no result and a future event start time as `old_formula`, excluding them from the record. Graded and already started picks are unchanged. The migration changes only the flag field, preserves CRLF, and is safe to repeat. Qualifying props are logged again as props-v1.
+- **Board and tests:** Updated the cutoff explanation on the NBA props board and added `tests/test_nba_props_v1.py`. No new SharpAPI requests.
+
 ## 2026-12-31
 
 ### fix: apply injury penalties only to players who played recently (nfl-v3, nba-v4)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NBA player props board (props-v0): points, rebounds and assists over/unders.
+"""NBA player props board (props-v1): points, rebounds and assists over/unders.
 
 Data (free sources only):
   - SharpAPI free tier: DraftKings + FanDuel NBA player_points / player_rebounds /
@@ -16,7 +16,9 @@ Projection per player and stat:
   (or ruled out) on ESPN, are skipped.
 
 Edge = model probability for the side minus the no-vig market probability, in
-percentage points. Logged at >= 5 pp; held for review above 15 pp.
+percentage points. Logged at >= 10.0 pp; held for review above 15 pp.
+Highest edges first: at most 1 per player per slate day, 3 per game and 20 per
+slate day (ET), counting picks already logged by earlier runs.
 
 SharpAPI budget: the props download (about 3 pages with is_main_line=true, up to
 MAX_PAGES) runs at most once every FETCH_INTERVAL_MIN minutes and only in the
@@ -42,18 +44,21 @@ from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from picks_log import grade_for, implied_prob, novig_prob, read_rows, write_rows, save_picks
+from picks_log import grade_for, implied_prob, novig_prob, read_rows, write_rows, save_picks, flag_pending_props_v0, _keys
 
 ET = ZoneInfo("America/New_York")
 LEAGUE = "nba-props"
-MODEL_VERSION = "props-v0"
+MODEL_VERSION = "props-v1"
 MARKETS = {"player_points": "Points", "player_rebounds": "Rebounds", "player_assists": "Assists"}
 STAT_INDEX = {"Points": 13, "Rebounds": 7, "Assists": 8}  # ESPN gamelog stat positions
 BOX_LABEL = {"Points": "PTS", "Rebounds": "REB", "Assists": "AST"}
 MIN_INDEX = 0
 
-EDGE_CUTOFF = 5.0     # percentage points
+EDGE_CUTOFF = 10.0    # percentage points
 REVIEW_LIMIT = 15.0   # percentage points
+MAX_PER_PLAYER = 1
+MAX_PER_GAME = 3
+MAX_PER_DAY = 20
 MIN_GAMES = 8
 MIN_MINUTES_GAME = 5.0
 HALF_LIFE = 10.0
@@ -582,6 +587,77 @@ def build_recs(rows, now, rosters, injuries, logs, ratings):
     return recs
 
 
+# ---------------------------------------------------------------- selection
+def slate_day(r):
+    dt = parse_time(r.get("event_start_time"))
+    return dt.astimezone(ET).date() if dt else None
+
+
+def prop_player(r):
+    if r.get("player"):
+        return norm_name(r["player"])
+    m = re.match(r"^(.*?)\s+(?:Over|Under)\s+[+-]?\d+(?:\.\d+)?$", r.get("pick", ""))
+    return norm_name(m.group(1) if m else r.get("pick", ""))
+
+
+def same_game(a, b):
+    if a.get("event_id") and b.get("event_id") and str(a["event_id"]) == str(b["event_id"]):
+        return True
+    return bool(a.get("game")) and a.get("game") == b.get("game") and slate_day(a) == slate_day(b)
+
+
+def same_player(a, b):
+    player = prop_player(a)
+    return bool(player) and player == prop_player(b) and (slate_day(a) == slate_day(b) or same_game(a, b))
+
+
+def has_room(r, occupied):
+    day = slate_day(r)
+    if sum(1 for p in occupied if slate_day(p) == day) >= MAX_PER_DAY:
+        return False
+    if sum(1 for p in occupied if same_game(r, p)) >= MAX_PER_GAME:
+        return False
+    if sum(1 for p in occupied if same_player(r, p)) >= MAX_PER_PLAYER:
+        return False
+    return True
+
+
+def select_props(recs, logged=None):
+    """Keep previously logged qualifying plays, then add highest edges within caps."""
+    previous = [p for p in (logged or [])
+                if p.get("league") == LEAGUE and not (p.get("flag") or "").strip()]
+    eligible = []
+    for r in recs:
+        edge = num(r.get("edge"))
+        if edge is not None and EDGE_CUTOFF <= edge <= REVIEW_LIMIT and slate_day(r) is not None:
+            eligible.append(r)
+    eligible.sort(key=lambda r: -float(r["edge"]))
+
+    previous_keys = [_keys(LEAGUE, p) for p in previous]
+    existing, new = [], []
+    for r in eligible:
+        keys = _keys(LEAGUE, r)
+        matches = [i for i, p in enumerate(previous)
+                   if keys & previous_keys[i] and same_game(r, p)]
+        if matches:
+            existing.append((r, matches[0]))
+        else:
+            new.append(r)
+
+    selected, used = [], set()
+    for r, i in existing:
+        if i not in used and has_room(r, selected):
+            selected.append(r)
+            used.add(i)
+
+    occupied = list(previous)
+    for r in new:
+        if has_room(r, occupied) and has_room(r, selected):
+            selected.append(r)
+            occupied.append(r)
+    return sorted(selected, key=lambda r: (r["event_start_time"], -float(r["edge"])))
+
+
 # ---------------------------------------------------------------- closing lines
 def update_prop_closing(rows, now):
     """Snapshot current main-line prop prices for open nba-props picks; freeze at start.
@@ -699,12 +775,12 @@ def write_board(recs, review, fetched_at):
   <header>
     <h1>NBA Player Props – Points, Rebounds, Assists</h1>
     <div class="meta">Updated """ + updated + """ · Prop odds refreshed """ + escape(str(fetched_at or "n/a")) + """ · Tap a card to open the book</div>
-    <div class="meta">Experimental props-v0. Edge = model probability minus no-vig market probability. Plays from 5 pp; over 15 pp held for review. Grade = edge vs. the 5 pp cutoff.</div>
+    <div class="meta">Experimental """ + MODEL_VERSION + """. Edge = model probability minus no-vig market probability. Plays from """ + f"{EDGE_CUTOFF:g}" + """ pp; over """ + f"{REVIEW_LIMIT:g}" + """ pp held for review. Highest edges first: at most 1 prop per player per day, 3 per game and 20 per day (ET), counting previously logged plays. Letter grades use the original props scale (C- starts at 5 pp).</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a> · <a href="../nba/board.html">NBA game lines</a> · <a href="../record.html">Model record</a></p>
 """
     if not recs:
-        html += '<div class="empty">No prop edges of 5+ points right now.</div>'
+        html += f'<div class="empty">No prop plays with edges of {EDGE_CUTOFF:g}+ points available within the limits right now.</div>'
     for r in recs:
         link = r.get("deep_link") or ""
         if not link or not str(link).startswith("http"):
@@ -742,6 +818,7 @@ def write_board(recs, review, fetched_at):
 
 def main():
     now = now_utc()
+    flag_pending_props_v0(now)
     rows, _ = get_prop_rows(now)
     cache = load_json(ODDS_CACHE, {})
     upcoming = [r for r in rows if (parse_time(r.get("event_start_time")) or now) > now]
@@ -756,7 +833,8 @@ def main():
         recs = build_recs(rows, now, rosters, injuries, logs, load_team_ratings())
     else:
         print("No upcoming NBA prop rows")
-    green = [r for r in recs if r["edge"] <= REVIEW_LIMIT]
+    flag_pending_props_v0(now_utc())
+    green = select_props(recs, read_rows())
     review = [r for r in recs if r["edge"] > REVIEW_LIMIT]
     for r in review:
         print(f"REVIEW: {r['game']} | {r['market']} | {r['pick']} | edge {r['edge']} pp; not logged")
