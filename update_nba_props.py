@@ -44,6 +44,7 @@ from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from nba_team_names import canonical_nba_team
 from picks_log import grade_for, implied_prob, novig_prob, read_rows, write_rows, save_picks, flag_pending_props_v0, _keys
 
 ET = ZoneInfo("America/New_York")
@@ -345,7 +346,7 @@ def load_team_ratings():
     by_name = {}
     abbr = {}
     for key, v in teams.items():
-        by_name[str(v.get("name") or "").lower()] = v
+        by_name[canonical_nba_team(v.get("name")).lower()] = v
     return data, by_name
 
 
@@ -462,7 +463,7 @@ def group_lines(rows, now):
         if cur is None or odds > cur["odds"]:
             groups[key][side] = {"line": line, "odds": odds, "id": r.get("id"),
                                  "deep_link": r.get("deep_link")}
-        meta[key] = {"away": r.get("away_team") or "", "home": r.get("home_team") or "",
+        meta[key] = {"away": canonical_nba_team(r.get("away_team")), "home": canonical_nba_team(r.get("home_team")),
                      "start": r.get("event_start_time") or "", "player": player,
                      "event_id": str(r.get("event_id") or "")}
     return groups, meta
@@ -500,8 +501,9 @@ def build_recs(rows, now, rosters, injuries, logs, ratings):
             skipped["out/doubtful"] += 1
             continue
         games = logs.get(roster["id"]) or []
-        team = (roster.get("team") or "").lower()
-        away, home = m["away"].lower(), m["home"].lower()
+        team = canonical_nba_team(roster.get("team")).lower()
+        away = canonical_nba_team(m["away"]).lower()
+        home = canonical_nba_team(m["home"]).lower()
         if team == home:
             is_home, opp_name = True, away
         elif team == away:

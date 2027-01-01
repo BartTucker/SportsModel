@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from nba_team_names import NBA_TEAMS, canonical_nba_team
 from picks_log import HEADERS, PICKS_FILE, parse_line, side_of
 from tennis_names import PlayerMatcher, is_doubles_name, norm_player
 
@@ -127,6 +128,20 @@ def same_team(name, team, league, matcher):
     n = norm(name)
     if not n:
         return False
+    # Prefer exact full names before ambiguous city names such as "New York".
+    if league in ("nba", "nhl"):
+        full = str(team.get("displayName") or "")
+        if n == norm(full) and full:
+            return True
+        if league == "nba":
+            canonical = canonical_nba_team(name)
+            if canonical in NBA_TEAMS and full:
+                return norm(canonical) == norm(full)
+        if league == "nhl":
+            full_key = matcher(full) if full else None
+            exact_key = matcher(str(name))
+            if full_key and exact_key:
+                return exact_key == full_key
     fields = ["location", "displayName", "shortDisplayName"]
     if league in ("nfl", "nba", "nhl"):
         fields.append("name")

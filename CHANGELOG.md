@@ -2,6 +2,11 @@
 
 ## 2027-01-01
 
+### fix: recognize alternate NBA and NHL team names (props-v1 unchanged)
+- **Reason:** The odds feed calls ESPN's LA Clippers "Los Angeles Clippers". NBA props skipped Clippers players, and projections for their opponents omitted the Clippers' pace and defense. Other alternate names, such as "PHO Suns", also prevented the opponent adjustment. Grading skipped the New York Rangers because the grader matched ESPN's city name "New York" to the Islanders.
+- **Fix:** Normalize known NBA sportsbook aliases to ESPN team names for props projections. Grading prefers exact full team names, recognizes NBA aliases, and matches NHL teams by their full ESPN name. Thresholds and caps are unchanged. No new SharpAPI requests.
+- **Previous picks:** No flags or past projections are rewritten. The next grading run grades four previously skipped Dec 31 NBA props and four Rangers picks (two of which are flagged goalie_change). Props for players absent from ESPN box scores remain skipped.
+
 ### tune: tighten NBA player props filters (props-v1)
 - **Reason:** On Dec 31, 2026, props-v0 logged 231 plays and went 115-108-8 for -7.2 units. Plays with edges under 10 pp went 77-79 (-13.8 units); plays with edges from 10 to under 15 pp went 37-27 (+7.7 units). This change reduces the number of thin-edge and correlated props.
 - **Filters:** New picks are logged as `props-v1`. Logging and showing a play now requires at least a 10.0 pp edge (previously 5 pp). Edges above 15 pp are still held for review and not logged.
