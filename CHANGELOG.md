@@ -2,6 +2,10 @@
 
 ## 2027-01-01
 
+### chore: exclude pending football picks made with the old hand-entered ratings
+- **Migration:** `save_picks()` in `picks_log.py` now runs `flag_pending_old_football_picks()` before deduplication. It flags unflagged, ungraded NFL and CFB picks logged before the ratings rebuild (750050d, 2027-01-01T19:53:38Z) as `bad_ratings`, only if the game has not yet started when the migration runs. This covers NFL versions before nfl-v4 and CFB versions before cfb-v3.
+- **Scope:** Graded picks, started games, existing flags, current-model picks and NFL anytime TD picks are unchanged. Only the flag field changes; CRLF line endings are preserved and rerunning is safe. The rebuilt models can re-log sides they still like at current lines. Added `tests/test_football_picks_migration.py`; no new SharpAPI requests.
+
 ### feat: rebuild CFB and NFL team ratings daily from ESPN game results (cfb-v3, nfl-v4)
 - **Reason:** `update_cfb.py` and `update_nfl.py` relied on stale hand-entered ratings, causing large phantom edges and review floods (for example, projecting Georgia by only 3.5 over BYU against a 17.5–18.5 market spread, and favoring Baltimore in the NFL despite this season's results).
 - **Builders:** Added `build_cfb_ratings.py` (writes `cfb/ratings.json` for all 138 FBS teams from 939 completed regular-season and bowl games; pools and down-weights FCS opponents at 0.35x; modest linear recency 0.85->1.0; regression k=1.0) and `build_nfl_ratings.py` (writes `nfl/ratings.json` for all 32 teams from 241 completed regular-season games; modest linear recency 0.75->1.0; regression k=2.0). Both use iterative additive opponent adjustment with the 2.5-point home edge removed (0 on neutral sites) and store ratings on the 2x formula scale `league_avg + 2 * (rating - league_avg)` expected by the unchanged `(off + opp_def) / 2` projection formula. Both include an ESPN spread-slope calibration guard.

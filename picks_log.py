@@ -222,10 +222,87 @@ def flag_pending_props_v0(now=None):
     return count
 
 
+# Commit 750050d introduced cfb-v3 and nfl-v4.
+FOOTBALL_REBUILD_CUTOFF = datetime(2027, 1, 1, 19, 53, 38, tzinfo=timezone.utc)
+
+
+def flag_pending_old_football_picks(now=None):
+    """Retire pending pre-rebuild NFL/CFB picks; change only the flag field."""
+    if not PICKS_FILE.exists():
+        return 0
+    data = PICKS_FILE.read_bytes()
+    # Split records without breaking quoted fields that contain newlines.
+    records, current, quoted = [], [], False
+    for line in data.splitlines(keepends=True):
+        current.append(line)
+        if line.count(b'"') % 2:
+            quoted = not quoted
+        if not quoted:
+            records.append(b"".join(current))
+            current = []
+    if current:
+        records.append(b"".join(current))
+    if not records:
+        return 0
+    header = next(csv.reader([records[0].decode("utf-8")]))
+    required = ("model_version", "league", "timestamp_utc", "result", "event_start_time", "flag")
+    if any(h not in header for h in required):
+        return 0
+    fi = header.index("flag")
+    now = now or datetime.now(timezone.utc)
+
+    def parse_time(value):
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+    current_versions = {"nfl": 4, "cfb": 3}
+    counts = {"nfl": 0, "cfb": 0}
+    for i, record in enumerate(records[1:], 1):
+        ending = b"\r\n" if record.endswith(b"\r\n") else (b"\n" if record.endswith(b"\n") else b"")
+        body = record[:-len(ending)] if ending else record
+        values = next(csv.reader([record.decode("utf-8")]), [])
+        if len(values) != len(header):
+            continue
+        row = dict(zip(header, values))
+        league = row["league"]
+        if league not in current_versions or row["result"] != "" or row["flag"] != "":
+            continue
+        match = re.fullmatch(re.escape(league) + r"-v(\d+)", row["model_version"])
+        if match and int(match.group(1)) >= current_versions[league]:
+            continue
+        logged = parse_time(row["timestamp_utc"])
+        start = parse_time(row["event_start_time"])
+        if logged is None or start is None:
+            continue
+        if logged >= FOOTBALL_REBUILD_CUTOFF or start <= now:
+            continue
+        index, quoted = 0, False
+        for j, ch in enumerate(body):
+            if ch == 34:
+                quoted = not quoted
+            elif ch == 44 and not quoted:
+                index += 1
+                if index == fi:
+                    break
+        pos = j + 1
+        records[i] = body[:pos] + b"bad_ratings" + body[pos:] + ending
+        counts[league] += 1
+    count = counts["nfl"] + counts["cfb"]
+    if count:
+        PICKS_FILE.write_bytes(b"".join(records))
+        print(f"Flagged {count} pending old football picks as bad_ratings "
+              f"(NFL {counts['nfl']}, CFB {counts['cfb']})")
+    return count
+
+
 def save_picks(league, model_version, recs):
     PICKS_FILE.parent.mkdir(exist_ok=True)
     flag_retired_injury_picks()
     flag_pending_props_v0()
+    flag_pending_old_football_picks()
     rows = read_rows()
     existing = set()
     used_ids = {row.get("pick_id", "") for row in rows}
