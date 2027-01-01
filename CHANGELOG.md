@@ -2,6 +2,15 @@
 
 ## 2027-01-01
 
+### feat: rebuild CFB and NFL team ratings daily from ESPN game results (cfb-v3, nfl-v4)
+- **Reason:** `update_cfb.py` and `update_nfl.py` relied on stale hand-entered ratings, causing large phantom edges and review floods (for example, projecting Georgia by only 3.5 over BYU against a 17.5–18.5 market spread, and favoring Baltimore in the NFL despite this season's results).
+- **Builders:** Added `build_cfb_ratings.py` (writes `cfb/ratings.json` for all 138 FBS teams from 939 completed regular-season and bowl games; pools and down-weights FCS opponents at 0.35x; modest linear recency 0.85->1.0; regression k=1.0) and `build_nfl_ratings.py` (writes `nfl/ratings.json` for all 32 teams from 241 completed regular-season games; modest linear recency 0.75->1.0; regression k=2.0). Both use iterative additive opponent adjustment with the 2.5-point home edge removed (0 on neutral sites) and store ratings on the 2x formula scale `league_avg + 2 * (rating - league_avg)` expected by the unchanged `(off + opp_def) / 2` projection formula. Both include an ESPN spread-slope calibration guard.
+- **Calibration vs ESPN spreads (recent closing + upcoming):**
+  - **CFB:** slope 0.199 -> **0.928**, MAE 7.01 -> **3.60 pts** (73 covered games old; 123 all-FBS games new).
+  - **NFL:** slope 0.139 -> **0.886**, MAE 5.01 -> **2.39 pts** (77 games).
+- **Boards and aliases:** `update_cfb.py` (`cfb-v3`) and `update_nfl.py` (`nfl-v4`) now load `cfb/ratings.json` and `nfl/ratings.json` with fallback to the previous hardcoded ratings if missing/unreadable. Added full FBS alias/mascot matching including East Carolina and Miami (OH). Formulas, home edge (2.5), injury penalties, edge cutoffs, REVIEW limits, and board layouts are unchanged. Existing pending picks are left untouched.
+- **Workflow and tests:** Added daily UTC refresh steps for `build_cfb_ratings.py` and `build_nfl_ratings.py` (without `SHARPAPI_KEY`) to `.github/workflows/update.yml`, added `tests/test_football_ratings.py`, and updated version assertions in `tests/test_injuries.py`.
+
 ### fix: recognize alternate NBA and NHL team names (props-v1 unchanged)
 - **Reason:** The odds feed calls ESPN's LA Clippers "Los Angeles Clippers". NBA props skipped Clippers players, and projections for their opponents omitted the Clippers' pace and defense. Other alternate names, such as "PHO Suns", also prevented the opponent adjustment. Grading skipped the New York Rangers because the grader matched ESPN's city name "New York" to the Islanders.
 - **Fix:** Normalize known NBA sportsbook aliases to ESPN team names for props projections. Grading prefers exact full team names, recognizes NBA aliases, and matches NHL teams by their full ESPN name. Thresholds and caps are unchanged. No new SharpAPI requests.

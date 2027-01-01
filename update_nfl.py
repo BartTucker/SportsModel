@@ -18,7 +18,11 @@ API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
     raise SystemExit("Missing SHARPAPI_KEY environment variable")
 
-RATINGS = {
+# Hardcoded fallback ratings, used only if nfl/ratings.json is missing or unreadable.
+# The live ratings come from nfl/ratings.json, built daily by build_nfl_ratings.py
+# from ESPN regular-season games (opponent-adjusted offense and defense, stored on
+# the scale the averaging formula below expects).
+FALLBACK_RATINGS = {
     "Chiefs": (25.5, 18.5), "Bills": (27.0, 19.0), "Ravens": (26.5, 19.5),
     "Lions": (28.0, 20.0), "Eagles": (25.0, 18.0), "49ers": (24.5, 18.5),
     "Cowboys": (24.0, 21.0), "Packers": (24.5, 20.5), "Dolphins": (23.5, 21.5),
@@ -49,6 +53,27 @@ ALIASES = {
 }
 
 HOME = 2.5
+MODEL_VERSION = "nfl-v4"  # nfl-v4: ESPN opponent-adjusted ratings from nfl/ratings.json
+
+
+def _load_ratings(path="nfl/ratings.json"):
+    """Return (ratings, built_at). Falls back to the hardcoded ratings."""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        ratings = {k: (float(v["off"]), float(v["def"])) for k, v in data["teams"].items()}
+        if len(ratings) < 32:
+            raise ValueError("too few rated teams")
+        return ratings, data.get("built_at", "")
+    except Exception as e:
+        print(f"Warning: could not load {path} ({e}); using fallback hardcoded ratings")
+        return dict(FALLBACK_RATINGS), ""
+
+
+_LOADED_RATINGS = _load_ratings()
+RATINGS = _LOADED_RATINGS[0]
+RATINGS_BUILT_AT = _LOADED_RATINGS[1]
 
 # Small ESPN injury penalty (injuries.py). Loaded once per run in build_recs;
 # empty means no adjustment. Turn off with NFL_INJURY_ADJ=0.
@@ -365,6 +390,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("nfl", "nfl-v3", recs)
+    save_picks("nfl", MODEL_VERSION, recs)
     from close_lines import update_closing
     update_closing("nfl", rows)

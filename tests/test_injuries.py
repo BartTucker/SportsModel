@@ -187,10 +187,12 @@ class ModelIntegrationTests(unittest.TestCase):
             self.assertEqual(mod.project(home, away), base)
 
     def test_versions(self):
-        import update_nba
+        import update_nba, update_nfl, update_cfb
         self.assertEqual(update_nba.MODEL_VERSION, "nba-v4")
-        self.assertIn('save_picks("nfl", "nfl-v3", recs)', (ROOT / "update_nfl.py").read_text())
-        self.assertIn('save_picks("cfb", "cfb-v2", recs)', (ROOT / "update_cfb.py").read_text())
+        self.assertEqual(update_nfl.MODEL_VERSION, "nfl-v4")
+        self.assertEqual(update_cfb.MODEL_VERSION, "cfb-v3")
+        self.assertIn('save_picks("nfl", MODEL_VERSION, recs)', (ROOT / "update_nfl.py").read_text())
+        self.assertIn('save_picks("cfb", MODEL_VERSION, recs)', (ROOT / "update_cfb.py").read_text())
 
 
 if __name__ == "__main__":

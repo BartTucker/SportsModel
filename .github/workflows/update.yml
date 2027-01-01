@@ -53,7 +53,7 @@ jobs:
 
           job_start=$(date +%s)
           deadline=$((job_start + 55 * 60))
-          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html nhl/board.html tennis/board.html tennis/ratings.json cbb/ratings.json nba/ratings.json nhl/ratings.json nhl/goalie_log.csv picks/picks.csv picks/grading_status.json nba-props/board.html nba-props/odds_cache.json nba-props/player_logs.json nfl-td/board.html nfl-td/odds_cache.json nfl-td/stats_cache.json)
+          outputs=(cbb/board.html cfb/board.html nfl/board.html nba/board.html nhl/board.html tennis/board.html tennis/ratings.json cbb/ratings.json nba/ratings.json nhl/ratings.json cfb/ratings.json nfl/ratings.json nhl/goalie_log.csv picks/picks.csv picks/grading_status.json nba-props/board.html nba-props/odds_cache.json nba-props/player_logs.json nfl-td/board.html nfl-td/odds_cache.json nfl-td/stats_cache.json)
           backup=$(mktemp -d)
           trap 'rm -rf "$backup"' EXIT
           failed_iterations=0
@@ -101,7 +101,7 @@ jobs:
               fi
               i=$((i + 1))
             done
-            if [[ "$script" == "grade_results.py" || "$script" == "build_tennis_ratings.py" || "$script" == "build_cbb_ratings.py" || "$script" == "build_nba_ratings.py" || "$script" == "build_nhl_ratings.py" ]]; then
+            if [[ "$script" == "grade_results.py" || "$script" == "build_tennis_ratings.py" || "$script" == "build_cbb_ratings.py" || "$script" == "build_nba_ratings.py" || "$script" == "build_nhl_ratings.py" || "$script" == "build_cfb_ratings.py" || "$script" == "build_nfl_ratings.py" ]]; then
               timeout --kill-after=10s "$remaining" env -u SHARPAPI_KEY python "$script"
             else
               timeout --kill-after=10s "$remaining" python "$script"
@@ -199,6 +199,24 @@ jobs:
             if [ "$nhl_built_day" != "$today_utc" ]; then
               echo "--- build_nhl_ratings.py (daily refresh) ---"
               run_script build_nhl_ratings.py || true
+            fi
+            # Refresh college football team ratings once per UTC day without SHARPAPI_KEY.
+            local cfb_built_day=""
+            if [ -f cfb/ratings.json ]; then
+              cfb_built_day=$(python -c 'import json; print(str(json.load(open("cfb/ratings.json")).get("built_at",""))[:10])' 2>/dev/null || true)
+            fi
+            if [ "$cfb_built_day" != "$today_utc" ]; then
+              echo "--- build_cfb_ratings.py (daily refresh) ---"
+              run_script build_cfb_ratings.py || true
+            fi
+            # Refresh NFL team ratings once per UTC day without SHARPAPI_KEY.
+            local nfl_built_day=""
+            if [ -f nfl/ratings.json ]; then
+              nfl_built_day=$(python -c 'import json; print(str(json.load(open("nfl/ratings.json")).get("built_at",""))[:10])' 2>/dev/null || true)
+            fi
+            if [ "$nfl_built_day" != "$today_utc" ]; then
+              echo "--- build_nfl_ratings.py (daily refresh) ---"
+              run_script build_nfl_ratings.py || true
             fi
             local boards=(update_cbb.py update_cfb.py update_nfl.py update_nba.py update_nhl.py update_tennis.py)
             local n=0

@@ -19,8 +19,10 @@ API_KEY = os.environ.get("SHARPAPI_KEY", "")
 if not API_KEY:
     raise SystemExit("Missing SHARPAPI_KEY environment variable")
 
-# Rough offensive / defensive points per game for major teams
-RATINGS = {
+# Hardcoded fallback ratings, used only if cfb/ratings.json is missing or unreadable.
+# Live ratings come from cfb/ratings.json, built daily by build_cfb_ratings.py
+# from ESPN FBS games (regular season + bowls).
+FALLBACK_RATINGS = {
     "Georgia": (32.5, 14.5), "Ohio State": (34.0, 15.0), "Alabama": (33.0, 16.0),
     "Michigan": (31.0, 15.5), "Texas": (33.5, 17.0), "Oregon": (35.0, 18.0),
     "Penn State": (30.5, 16.5), "Notre Dame": (32.0, 17.5), "Clemson": (29.0, 17.0),
@@ -53,7 +55,7 @@ RATINGS = {
     "Marshall": (28.0, 22.0), "Georgia Southern": (29.5, 24.0), "Old Dominion": (26.5, 23.5),
 }
 
-ALIASES = {
+FALLBACK_ALIASES = {
     "georgia": "Georgia", "ohio state": "Ohio State", "alabama": "Alabama",
     "michigan": "Michigan", "texas": "Texas", "oregon": "Oregon",
     "penn state": "Penn State", "notre dame": "Notre Dame", "clemson": "Clemson",
@@ -91,8 +93,8 @@ ALIASES = {
 
 HOME = 2.5
 
-ALIASES.update({
-    **{k.lower(): k for k in RATINGS},
+FALLBACK_ALIASES.update({
+    **{k.lower(): k for k in FALLBACK_RATINGS},
     "miami fl": "Miami", "miami florida": "Miami", "miami fla": "Miami",
     "university of miami": "Miami",
     "app state": "Appalachian State", "appalachian st": "Appalachian State",
@@ -103,7 +105,7 @@ ALIASES.update({
     "texas christian": "TCU",
 })
 
-MASCOTS = {
+FALLBACK_MASCOTS = {
     "Georgia": "bulldogs", "Ohio State": "buckeyes", "Alabama": "crimson tide", "Michigan": "wolverines",
     "Texas": "longhorns", "Oregon": "ducks", "Penn State": "nittany lions", "Notre Dame": "fighting irish",
     "Clemson": "tigers", "LSU": "tigers", "Florida State": "seminoles", "USC": "trojans",
@@ -129,21 +131,56 @@ MASCOTS = {
     "Georgia Southern": "eagles", "Old Dominion": "monarchs",
 }
 
-def _norm_team(name):
-    n = re.sub(r"[().,]", " ", str(name or "").lower())
-    n = " ".join(n.split())
-    n = re.sub(r"\bst$", "state", n)
-    n = re.sub(r"\bst\b(?= )", "state", n)
-    return n
+MODEL_VERSION = "cfb-v3"  # cfb-v3: ESPN opponent-adjusted FBS ratings from cfb/ratings.json
 
-ALIASES = {_norm_team(a): k for a, k in ALIASES.items()}
+
+def _norm_team(name):
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(name or ""))
+    s = "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
+    s = s.replace("&", " and ").replace("'", "").replace("\u2019", "")
+    s = re.sub(r"[().,]", " ", s).replace("-", " ")
+    s = " ".join(s.split())
+    s = re.sub(r"\bst$", "state", s)
+    s = re.sub(r"\bst\b(?= )", "state", s)
+    return s
+
+
+def _load_ratings(path="cfb/ratings.json"):
+    """Return (ratings, aliases, mascots, built_at). Falls back to hardcoded ratings."""
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        ratings = {k: (float(v["off"]), float(v["def"])) for k, v in data["teams"].items()}
+        if len(ratings) < 100:
+            raise ValueError("too few rated teams")
+        aliases = {_norm_team(a): k for a, k in data.get("aliases", {}).items()}
+        for k in ratings:
+            aliases.setdefault(_norm_team(k), k)
+        mascots = {k: _norm_team(v) for k, v in data.get("mascots", {}).items()}
+        return ratings, aliases, mascots, data.get("built_at", "")
+    except Exception as e:
+        print(f"Warning: could not load {path} ({e}); using fallback hardcoded ratings")
+        aliases = {_norm_team(a): k for a, k in FALLBACK_ALIASES.items()}
+        mascots = {k: _norm_team(v) for k, v in FALLBACK_MASCOTS.items()}
+        return dict(FALLBACK_RATINGS), aliases, mascots, ""
+
+
+_LOADED_RATINGS = _load_ratings()
+RATINGS = _LOADED_RATINGS[0]
+ALIASES = _LOADED_RATINGS[1]
+MASCOTS = _LOADED_RATINGS[2]
+RATINGS_BUILT_AT = _LOADED_RATINGS[3]
+_ALIAS_ORDER = sorted(ALIASES, key=len, reverse=True)
 MASCOT_VARIANTS = {"NC State": ("wolfpack", "wolf pack"), "Minnesota": ("golden gophers",),
-                   "Tennessee": ("volunteers", "vols")}
+                   "Tennessee": ("volunteers", "vols"), "Miami (OH)": ("redhawks", "red hawks")}
 
 # Small ESPN injury penalty (injuries.py), applied only when ESPN lists recent
 # college football injuries. Loaded once per run in build_recs; empty means no
 # adjustment. Turn off with CFB_INJURY_ADJ=0.
 INJURY_ADJ = {}
+
 
 def match_team(name: str):
     """Match a whole school name or alias, optionally followed by its own mascot."""
@@ -154,11 +191,12 @@ def match_team(name: str):
         return "San Diego State"
     if n in ALIASES:
         return ALIASES[n]
-    for a in sorted(ALIASES, key=len, reverse=True):
+    for a in _ALIAS_ORDER:
         if n.startswith(a + " "):
             k = ALIASES[a]
             rest = n[len(a):].strip()
-            if rest == MASCOTS[k] or rest in MASCOT_VARIANTS.get(k, ()):
+            mascot = MASCOTS.get(k) or FALLBACK_MASCOTS.get(k)
+            if (mascot and (rest == mascot or rest.startswith(mascot + " "))) or rest in MASCOT_VARIANTS.get(k, ()):
                 return k
     return None
 
@@ -523,6 +561,6 @@ if __name__ == "__main__":
     from picks_log import split_review
     recs, review = split_review(recs)
     write_html(recs, review)
-    save_picks("cfb", "cfb-v2", recs)
+    save_picks("cfb", MODEL_VERSION, recs)
     from close_lines import update_closing
     update_closing("cfb", rows)
