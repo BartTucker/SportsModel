@@ -6,3 +6,4 @@ timestamp_utc,pick_id,game,pick,basis,edge_pp,flag
 2027-01-01T00:04:52Z,nhl|nhl_rangers_stars_2026-12-31_b3|Spread|New York Rangers,New York Rangers @ Dallas Stars,New York Rangers +1.5,confirmed,2.9,goalie_change
 2027-01-01T18:57:29Z,nhl|nhl_floridapanthers_predators_2027-01-01_b2|Total|Under,Florida Panthers @ Nashville Predators,Under 6.5,confirmed,1.8,goalie_change
 2027-01-01T19:47:42Z,nhl|nhl_blackhawks_bruins_2027-01-01_b2|Total|Over,Boston Bruins @ Chicago Blackhawks,Over 6.5,probable,3.7,goalie_change
+2027-01-01T19:58:12Z,nhl|nhl_blackhawks_bruins_2027-01-01_b2|Total|Over|v2,Boston Bruins @ Chicago Blackhawks,Over 6.5,confirmed,1.9,goalie_change
