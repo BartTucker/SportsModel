@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Updates the experimental Tennis board with clickable deep links.
 
-Surface-adjusted Elo (50% overall / 50% surface, ramped over 5 surface matches),
-moneyline only, built from free public match history in tennis/ratings.json.
+tennis-v1: Surface-adjusted Elo (50% overall / 50% surface, ramped over 5 surface
+matches) with modest recency-decayed form, a 45+ day layoff penalty, small-sample
+shrinkage (<20 matches shrunk toward market; <8 skipped), and a no-vig market blend.
+Moneyline only, built from free public match history in tennis/ratings.json.
 """
 import json
 import os
@@ -11,7 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from html import escape
 from pathlib import Path
 
@@ -21,6 +23,7 @@ from final_section import final_section_html
 from pick_reasoning import start_time_html, why_html
 from picks_log import (
     ML_CUTOFF,
+    REVIEW_LIMITS_BY_LEAGUE,
     grade_for,
     implied_prob,
     novig_prob,
@@ -34,9 +37,20 @@ if not API_KEY:
     raise SystemExit("Missing SHARPAPI_KEY environment variable")
 
 RATINGS_FILE = Path(__file__).resolve().parent / "tennis" / "ratings.json"
-MIN_MATCHES = 20
-MODEL_VERSION = "tennis-v0"
+MODEL_VERSION = "tennis-v1"
 LEAGUE = "tennis"
+
+# Switchable tennis-v1 constants (each can be tuned or disabled independently)
+MIN_MATCHES = 8               # Skip plays where either player has fewer than 8 rated matches
+FULL_SAMPLE_MATCHES = 20      # Linearly shrink model weight toward market when min matches < 20
+MARKET_BLEND_WEIGHT = 0.40    # blended = w * model + (1 - w) * market (1.0 disables blend)
+USE_RECENT_FORM = True        # Apply recency-decayed form residual from ratings.json
+FORM_HALF_LIFE_DAYS = 42.0    # ~6-week half-life for recent form decay
+LAYOFF_DAYS = 45              # Inactive >= 45 days triggers layoff penalty
+LAYOFF_PENALTY = 30.0         # Base Elo penalty at 45 days (0.0 disables)
+LAYOFF_SCALE_DAYS = 90.0      # Scales linearly up to 2x base penalty (-60 Elo at 135+ days)
+TENNIS_ML_CUTOFF = ML_CUTOFF  # 4.0 pp minimum blended edge
+TENNIS_REVIEW_LIMIT = REVIEW_LIMITS_BY_LEAGUE.get("tennis", {}).get("Moneyline", 12.0)
 
 
 def load_ratings(path=RATINGS_FILE):
@@ -83,6 +97,29 @@ def match_pair(away_name, home_name, tour_hint, players, matchers):
     return None, None, None
 
 
+def _parse_date(raw):
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    s = str(raw or "").strip()
+    if not s:
+        return None
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})", s)
+    if m:
+        try:
+            return date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+    digits = re.sub(r"[^0-9]", "", s)
+    if len(digits) >= 8:
+        try:
+            return date(int(digits[:4]), int(digits[4:6]), int(digits[6:8]))
+        except ValueError:
+            return None
+    return None
+
+
 def blended_elo(player_rec, surface):
     overall = float(player_rec["elo"])
     if not surface:
@@ -94,9 +131,50 @@ def blended_elo(player_rec, surface):
     return (1.0 - w) * overall + w * float(srec["elo"]), True
 
 
-def project_match(away_rec, home_rec, surface):
-    a_elo, a_surf = blended_elo(away_rec, surface)
-    h_elo, h_surf = blended_elo(home_rec, surface)
+def effective_elo(player_rec, surface, match_date=None):
+    """Surface-blended Elo plus decayed recent form and 45+ day layoff penalty."""
+    base, used_surf = blended_elo(player_rec, surface)
+    layoff_days = 0
+    layoff_pen = 0.0
+    form_adj = 0.0
+
+    mdate = _parse_date(match_date) or datetime.now(timezone.utc).date()
+    ldate = _parse_date(player_rec.get("last_match"))
+    if ldate is not None:
+        gap = max(0, (mdate - ldate).days)
+        if USE_RECENT_FORM and player_rec.get("form"):
+            form_adj = float(player_rec["form"]) * (0.5 ** (gap / FORM_HALF_LIFE_DAYS))
+            base += form_adj
+        if LAYOFF_PENALTY > 0.0 and gap >= LAYOFF_DAYS:
+            layoff_days = gap
+            scale = min(2.0, 1.0 + (gap - LAYOFF_DAYS) / LAYOFF_SCALE_DAYS) if LAYOFF_SCALE_DAYS > 0 else 1.0
+            layoff_pen = LAYOFF_PENALTY * scale
+            base -= layoff_pen
+    elif USE_RECENT_FORM and player_rec.get("form"):
+        form_adj = float(player_rec["form"])
+        base += form_adj
+
+    return base, used_surf, layoff_days, round(layoff_pen, 1), round(form_adj, 1)
+
+
+def sample_blend_weight(away_matches, home_matches):
+    """Return effective model weight after shrinking small samples (<FULL_SAMPLE_MATCHES)."""
+    min_m = min(int(away_matches or 0), int(home_matches or 0))
+    if FULL_SAMPLE_MATCHES > 0 and min_m < FULL_SAMPLE_MATCHES:
+        factor = max(0.0, float(min_m) / float(FULL_SAMPLE_MATCHES))
+    else:
+        factor = 1.0
+    return MARKET_BLEND_WEIGHT * factor, min_m
+
+
+def blend_with_market(model_p, market_p, eff_weight):
+    """Blend model win probability with no-vig market probability."""
+    return eff_weight * model_p + (1.0 - eff_weight) * market_p
+
+
+def project_match(away_rec, home_rec, surface, match_date=None):
+    a_elo, a_surf, a_layoff, a_pen, a_form = effective_elo(away_rec, surface, match_date=match_date)
+    h_elo, h_surf, h_layoff, h_pen, h_form = effective_elo(home_rec, surface, match_date=match_date)
     p_home = 1.0 / (1.0 + 10.0 ** ((a_elo - h_elo) / 400.0))
     return {
         "p_home": p_home,
@@ -104,6 +182,12 @@ def project_match(away_rec, home_rec, surface):
         "home_elo": round(h_elo, 1),
         "away_elo": round(a_elo, 1),
         "surface": surface if (a_surf or h_surf) else None,
+        "home_layoff_days": h_layoff,
+        "away_layoff_days": a_layoff,
+        "home_layoff_pen": h_pen,
+        "away_layoff_pen": a_pen,
+        "home_form_adj": h_form,
+        "away_form_adj": a_form,
     }
 
 
@@ -138,16 +222,16 @@ def _ml_side(row, home_full, away_full, matcher):
 
 def fetch_odds():
     base = (
-        "https://api.sharpapi.io/api/v1/odds?"
-        "sport=tennis&market=moneyline&is_main_line=true"
-        "&sportsbook=draftkings,fanduel&is_live=false&limit=200&state=pa"
+        "https://api.sharpapi.io/api/v1/odds"
+        "?sport=tennis&market=moneyline"
+        "&sportsbook=draftkings&sportsbook=fanduel&limit=500"
     )
     all_rows = []
-    offset = 0
     cursor = None
-    max_pages = 4
-    has_more = False
+    offset = 0
+    max_pages = 3
     requests_made = 0
+    has_more = False
 
     for page in range(max_pages):
         if cursor:
@@ -272,12 +356,16 @@ def build_recs(rows, ratings_data=None):
         rated_count += 1
         away_rec = players[tour][away_key]
         home_rec = players[tour][home_key]
-        date_key = re.sub(r"[^0-9]", "", str(sample_row.get("event_start_time") or ""))[:8]
+        start_raw = str(sample_row.get("event_start_time") or "")
+        date_key = re.sub(r"[^0-9]", "", start_raw)[:8]
         surface = infer_surface(
             " ".join(str(sample_row.get(k) or "") for k in ("league", "event_name", "tournament")),
             date_key,
         )
-        proj = project_match(away_rec, home_rec, surface)
+        proj = project_match(away_rec, home_rec, surface, match_date=start_raw)
+        away_m = int(away_rec.get("matches", 0))
+        home_m = int(home_rec.get("matches", 0))
+        eff_weight, min_m = sample_blend_weight(away_m, home_m)
 
         by_book = {}
         for r in info["rows"]:
@@ -300,28 +388,50 @@ def build_recs(rows, ratings_data=None):
                 if market_p is None:
                     continue
                 model_p = proj["p_home"] if side == "home" else proj["p_away"]
-                edge = (model_p - market_p) * 100.0
-                if edge + 1e-9 < ML_CUTOFF:
+                blended_p = blend_with_market(model_p, market_p, eff_weight)
+                edge = (blended_p - market_p) * 100.0
+                if edge + 1e-9 < TENNIS_ML_CUTOFF:
                     continue
                 player_full = home_full if side == "home" else away_full
                 player_key = home_key if side == "home" else away_key
                 my_elo = proj["home_elo"] if side == "home" else proj["away_elo"]
                 opp_elo = proj["away_elo"] if side == "home" else proj["home_elo"]
+                my_m = home_m if side == "home" else away_m
+                opp_m = away_m if side == "home" else home_m
+                my_layoff = proj["home_layoff_days"] if side == "home" else proj["away_layoff_days"]
+                opp_layoff = proj["away_layoff_days"] if side == "home" else proj["home_layoff_days"]
                 surf_label = f"{proj['surface'].lower()} Elo" if proj["surface"] else "overall Elo"
                 odds = row["odds_american"]
+
+                extras = []
+                if min_m < FULL_SAMPLE_MATCHES:
+                    extras.append(f"small sample n={min_m}, shrunk w={eff_weight:.2f}")
+                if my_layoff >= LAYOFF_DAYS:
+                    extras.append(f"{player_full} {my_layoff}d layoff")
+                if opp_layoff >= LAYOFF_DAYS:
+                    opp_full = away_full if side == "home" else home_full
+                    extras.append(f"{opp_full} {opp_layoff}d layoff")
+                extra_txt = (" · " + "; ".join(extras)) if extras else ""
+
                 why = (
-                    f"Model gives {player_full} {model_p * 100:.0f}% vs "
-                    f"{market_p * 100:.0f}% implied by {_fmt_odds(odds)} (no-vig); "
-                    f"{surf_label} {my_elo:.0f} vs {opp_elo:.0f}."
+                    f"Model {model_p * 100:.0f}%, market {market_p * 100:.0f}% ({_fmt_odds(odds)} no-vig), "
+                    f"blended {blended_p * 100:.0f}% (w={eff_weight:.2f}); "
+                    f"{surf_label} {my_elo:.0f} vs {opp_elo:.0f} (n={my_m} vs {opp_m}){extra_txt}."
+                )
+                note = (
+                    f"Model {model_p * 100:.0f}%, market {market_p * 100:.0f}%, "
+                    f"blended {blended_p * 100:.0f}% ({surf_label} {my_elo:.0f} vs {opp_elo:.0f}; n={my_m}/{opp_m})"
                 )
                 rec = {
+                    "league": LEAGUE,
+                    "tour": tour.upper(),
                     "game": info["game"],
                     "market": "Moneyline",
                     "pick": f"{player_full} ML",
                     "odds": odds,
                     "book": row.get("sportsbook"),
                     "edge": round(edge, 1),
-                    "note": f"Model {model_p * 100:.0f}% vs {market_p * 100:.0f}% ({surf_label} {my_elo:.0f} vs {opp_elo:.0f})",
+                    "note": note,
                     "deep_link": row.get("deep_link"),
                     "id": row.get("id"),
                     "line": odds,
@@ -391,9 +501,9 @@ def write_html(recs, review=(), ratings_meta=None):
 <body>
   <header>
     <h1>Tennis – Numbers You Can Bet <span class="badge">Experimental</span></h1>
-    <div class="meta">Experimental – new model, untested · Surface-adjusted Elo (ATP/WTA, moneyline only)</div>
+    <div class="meta">Experimental – new model, untested · Surface-adjusted Elo + market blend (ATP/WTA, moneyline only)</div>
     <div class="meta">Updated """ + updated + """ · Ratings through """ + escape(str(latest_data)) + """ · Tap a card to open the book</div>
-    <div class="meta">Grade = size of model edge vs. our 4.0 pp cutoff, not a guarantee.</div>
+    <div class="meta">Grade = size of blended edge vs. our """ + f"{TENNIS_ML_CUTOFF:g}" + """ pp cutoff, not a guarantee.</div>
   </header>
   <p style="margin-bottom:12px;"><a href="../index.html">← All boards</a></p>
 """
@@ -412,24 +522,24 @@ def write_html(recs, review=(), ratings_meta=None):
                 sep = "&" if "?" in link else "?"
                 link = link + sep + "state=pa"
             html += f'''<a class="play" href="{escape(link)}" target="_blank" rel="noopener">
-  <div class="pick">{escape(r["pick"])} ({fmt(r["odds"])}) @{escape(str(r["book"]))} <span class="grade">{grade_for(r["market"], LEAGUE, r["edge"])}</span></div>
+  <div class="pick">{escape(r["pick"])} ({fmt(r["odds"])}) @{escape(str(r["book"]))} <span class="grade">{grade_for(r["market"], LEAGUE, r["edge"], model_version=MODEL_VERSION)}</span></div>
   <div class="game">{escape(r["game"])}{start_time_html(r)}</div>
-  <div class="details">{escape(r["market"])} · Model edge ~{r["edge"]} pp · {escape(r["note"])}</div>
+  <div class="details">{escape(r["market"])} · Blended edge ~{r["edge"]} pp · {escape(r["note"])}</div>
   {why_html(r)}
 </a>'''
     if review:
-        html += '<div class="review-title">Held for review · edge over 15 pp (moneyline) · not logged</div>'
+        html += f'<div class="review-title">Held for review · edge over {TENNIS_REVIEW_LIMIT:g} pp (moneyline) · not logged</div>'
         for r in review:
             html += '<div class="play review">'
             html += f'<div class="pick">REVIEW · {escape(r["pick"])} ({fmt(r["odds"])}) @{escape(str(r["book"]))} <span class="grade">review</span></div>'
             html += f'<div class="game">{escape(r["game"])}{start_time_html(r)}</div>'
-            html += f'<div class="details">{escape(r["market"])} · Model edge ~{r["edge"]} pp · {escape(r["note"])}</div>'
+            html += f'<div class="details">{escape(r["market"])} · Blended edge ~{r["edge"]} pp · {escape(r["note"])}</div>'
             html += why_html(r)
             html += '</div>'
-    html += """
+    html += f"""
   <footer>
-    Experimental – new model, untested. Surface-adjusted Elo built from free public ATP/WTA match history.<br>
-    Players with fewer than 20 rated matches or unmatched names are skipped.
+    Experimental – new model, untested. Surface-adjusted Elo ({int(round(MARKET_BLEND_WEIGHT * 100))}% model / {int(round((1 - MARKET_BLEND_WEIGHT) * 100))}% market blend) built from free public ATP/WTA match history.<br>
+    Players with fewer than {MIN_MATCHES} rated matches or unmatched names are skipped; {MIN_MATCHES}–{FULL_SAMPLE_MATCHES - 1} matches shrunk toward market.
   </footer>
 </body>
 </html>

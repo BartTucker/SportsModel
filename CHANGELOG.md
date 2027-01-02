@@ -1,5 +1,18 @@
 # Changelog
 
+## 2027-01-02
+
+### feat: upgrade tennis model with market blend, form/layoff, small-sample shrinkage, and fresher ESPN results (tennis-v1)
+- **Evaluation of tennis-v0:** 21 graded unflagged picks went 6-15 (-8.64u), with de-vigged CLV 7 beat / 10 worse / 3 even / 1 missing (avg +0.16 pp; across all 42 unflagged picks with CLV: 16 beat / 19 worse / 7 even, avg -0.21 pp). Large raw edges did not beat the close (8–12 pp: 2 beat / 4 worse, -0.43 pp; 12–15 pp: 2 beat / 3 worse, +0.08 pp), and small-sample matchups (20–40 matches) had the worst CLV (-1.04 pp, 1-4, -3.43u).
+- **Historical backtest (10,220 ATP/WTA 2025–2026 matches, 10,208 with market odds):**
+  - Layoff penalty (45+ days inactive, -30 Elo scaling to -60 at 135+ days) + modest recent form (K=6, 42-day half-life, clamped ±100) improves Elo LogLoss from 0.61464 to 0.61438 and Brier from 0.21364 to 0.21345.
+  - Market blend (`MARKET_BLEND_WEIGHT = 0.40`) cuts LogLoss from 0.61814 to 0.59669 (-0.0215) and produces 57.5% beat-close rate (+1.48 pp avg CLV) at a 4.0 pp blended edge cutoff. On our 21 graded picks, it filters out 12 losing plays (improving 6-15 / -8.64u to 4-5 / -1.01u, +0.53 pp avg CLV).
+- **Changes (all switchable via constants):**
+  - `build_tennis_ratings.py`: store players with ≥8 matches (`MIN_MATCHES = 8`), track `last_match` and recency-decayed `form` (`FORM_K = 6.0`, `FORM_HALF_LIFE_DAYS = 42.0`), expand ESPN lookback to 90 days with a +1 UTC day buffer for Australia/NZ and cross-scoreboard singles routing (advances `latest_match_date` to 2027-01-02).
+  - `update_tennis.py` (`tennis-v1`): apply decayed form and 45+ day layoff penalty (`LAYOFF_DAYS = 45`, `LAYOFF_PENALTY = 30.0`); skip players with <8 rated matches and linearly shrink model weight for 8–19 matches (`FULL_SAMPLE_MATCHES = 20`); blend probability with no-vig market (`MARKET_BLEND_WEIGHT = 0.40`); keep 4.0 pp blended cutoff (`ML_CUTOFF`) and set tennis REVIEW limit to 12.0 pp blended (30 pp raw disagreement); show Model %, market %, blended %, and sample counts in board reasoning.
+  - `picks_log.py`: add `REVIEW_LIMITS_BY_LEAGUE["tennis"] = {"Moneyline": 12.0}` and idempotent `flag_pending_tennis_v0()` migration (cutoff `2027-01-02T04:30:00Z`) flagging only ungraded, not-yet-started `tennis-v0` picks as `old_formula` while preserving CRLF.
+  - Added unit tests in `tests/test_tennis.py`. No new SharpAPI requests.
+
 ## 2027-01-01
 
 ### chore: exclude pending football picks made with the old hand-entered ratings

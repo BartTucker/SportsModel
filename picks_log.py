@@ -298,11 +298,82 @@ def flag_pending_old_football_picks(now=None):
     return count
 
 
+
+# Commit introducing tennis-v1 (market blend, form, layoff, small-sample shrinkage).
+TENNIS_V1_CUTOFF = datetime(2027, 1, 2, 4, 30, 0, tzinfo=timezone.utc)
+
+
+def flag_pending_tennis_v0(now=None):
+    """Retire ungraded, not-yet-started tennis-v0 picks logged before tennis-v1; change only the flag field."""
+    if not PICKS_FILE.exists():
+        return 0
+    data = PICKS_FILE.read_bytes()
+    records, current, quoted = [], [], False
+    for line in data.splitlines(keepends=True):
+        current.append(line)
+        if line.count(b'"') % 2:
+            quoted = not quoted
+        if not quoted:
+            records.append(b"".join(current))
+            current = []
+    if current:
+        records.append(b"".join(current))
+    if not records:
+        return 0
+    header = next(csv.reader([records[0].decode("utf-8")]))
+    required = ("model_version", "league", "timestamp_utc", "result", "event_start_time", "flag")
+    if any(h not in header for h in required):
+        return 0
+    fi = header.index("flag")
+    now = now or datetime.now(timezone.utc)
+
+    def parse_time(value):
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+
+    count = 0
+    for i, record in enumerate(records[1:], 1):
+        ending = b"\r\n" if record.endswith(b"\r\n") else (b"\n" if record.endswith(b"\n") else b"")
+        body = record[:-len(ending)] if ending else record
+        values = next(csv.reader([record.decode("utf-8")]), [])
+        if len(values) != len(header):
+            continue
+        row = dict(zip(header, values))
+        if (row["league"] != "tennis" or row["model_version"] != "tennis-v0"
+                or row["result"] != "" or row["flag"].strip()):
+            continue
+        logged = parse_time(row["timestamp_utc"])
+        start = parse_time(row["event_start_time"])
+        if logged is None or start is None:
+            continue
+        if logged >= TENNIS_V1_CUTOFF or start <= now:
+            continue
+        index, quoted = 0, False
+        for j, ch in enumerate(body):
+            if ch == 34:
+                quoted = not quoted
+            elif ch == 44 and not quoted:
+                index += 1
+                if index == fi:
+                    break
+        pos = j + 1
+        records[i] = body[:pos] + b"old_formula" + body[pos:] + ending
+        count += 1
+    if count:
+        PICKS_FILE.write_bytes(b"".join(records))
+        print(f"Flagged {count} pending tennis-v0 picks as old_formula")
+    return count
+
+
 def save_picks(league, model_version, recs):
     PICKS_FILE.parent.mkdir(exist_ok=True)
     flag_retired_injury_picks()
     flag_pending_props_v0()
     flag_pending_old_football_picks()
+    flag_pending_tennis_v0()
     rows = read_rows()
     existing = set()
     used_ids = {row.get("pick_id", "") for row in rows}
@@ -379,7 +450,10 @@ REVIEW_LIMITS.update({"Points": 15.0, "Rebounds": 15.0, "Assists": 15.0})
 # NFL anytime touchdown scorers (nfl-td-v0): edge in probability percentage points.
 REVIEW_LIMITS.update({"Anytime TD": 15.0})
 # NHL (nhl-v0): all three markets are in probability percentage points.
-REVIEW_LIMITS_BY_LEAGUE = {"nhl": {"Spread": 15.0, "Total": 15.0, "Moneyline": 15.0}}
+REVIEW_LIMITS_BY_LEAGUE = {
+    "nhl": {"Spread": 15.0, "Total": 15.0, "Moneyline": 15.0},
+    "tennis": {"Moneyline": 12.0},
+}
 
 
 def review_limit_for(r, league=None):

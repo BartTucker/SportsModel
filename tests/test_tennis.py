@@ -97,12 +97,12 @@ class TennisModelTests(unittest.TestCase):
         recs = ut.build_recs(mock_rows, (meta, players, matchers))
         self.assertEqual(len(recs), 1)
         self.assertEqual(recs[0]["pick"], "Jannik Sinner ML")
-        self.assertGreater(recs[0]["edge"], 15.0)  # Sinner huge favorite -> held for review
+        self.assertGreater(recs[0]["edge"], ut.TENNIS_REVIEW_LIMIT)  # Sinner huge favorite -> held for review
         green, review = picks_log.split_review(recs)
         self.assertEqual(len(green), 0)
         self.assertEqual(len(review), 1)
         self.assertEqual(picks_log.grade_for("Moneyline", "tennis", 8.5), "B-")
-        self.assertEqual(picks_log.grade_for("Moneyline", "tennis", 16.0), "review")
+        self.assertEqual(picks_log.grade_for("Moneyline", "tennis", 12.5), "review")
 
         # Verify board HTML renders cleanly with Experimental label and Final section
         with tempfile.TemporaryDirectory() as tmp:
@@ -193,6 +193,86 @@ class TennisGradingTests(unittest.TestCase):
         self.assertEqual(rows[0]["result"], "void")
         self.assertEqual(rows[0]["away_score"], "")
         self.assertEqual(rows[0]["home_score"], "")
+
+
+
+
+class TennisV1ModelTests(unittest.TestCase):
+    def test_market_blend_and_small_sample_shrinkage(self):
+        # Full sample (>=20): weight = MARKET_BLEND_WEIGHT (0.40)
+        w_full, min_m = ut.sample_blend_weight(50, 30)
+        self.assertAlmostEqual(w_full, ut.MARKET_BLEND_WEIGHT)
+        self.assertEqual(min_m, 30)
+        # Small sample (10 < 20): weight halved
+        w_small, min_s = ut.sample_blend_weight(10, 40)
+        self.assertAlmostEqual(w_small, ut.MARKET_BLEND_WEIGHT * 0.5)
+        self.assertEqual(min_s, 10)
+        # Blend check: model 60%, market 40%, w=0.40 -> blended 48%
+        self.assertAlmostEqual(ut.blend_with_market(0.60, 0.40, 0.40), 0.48)
+
+    def test_recent_form_and_layoff_penalty(self):
+        active = {"name": "Player A", "elo": 1800.0, "matches": 50, "form": 20.0, "last_match": "2027-01-01", "surfaces": {}}
+        rusty = {"name": "Player B", "elo": 1800.0, "matches": 50, "form": 0.0, "last_match": "2026-10-01", "surfaces": {}}
+        proj = ut.project_match(active, rusty, "Hard", match_date="2027-01-02")
+        self.assertGreater(proj["p_away"], 0.55)
+        self.assertGreaterEqual(proj["home_layoff_days"], 90)
+        self.assertGreater(proj["home_layoff_pen"], ut.LAYOFF_PENALTY)
+        self.assertGreater(proj["away_form_adj"], 15.0)
+
+    def test_skip_under_min_matches(self):
+        players = {
+            "atp": {
+                "player one": {"name": "Player One", "elo": 1900.0, "matches": 7, "surfaces": {}},
+                "player two": {"name": "Player Two", "elo": 1700.0, "matches": 40, "surfaces": {}},
+            },
+            "wta": {},
+        }
+        matchers = {"atp": PlayerMatcher(players["atp"]), "wta": PlayerMatcher(players["wta"])}
+        tour, ak, hk = ut.match_pair("Player One", "Player Two", "atp", players, matchers)
+        self.assertIsNone(tour)
+
+    def test_flag_pending_tennis_v0_idempotent_and_crlf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "picks.csv"
+            header = ",".join(picks_log.HEADERS)
+            def make_row(pid, ver, res, flag, ts, start):
+                row = {h: "" for h in picks_log.HEADERS}
+                row.update({
+                    "pick_id": pid, "model_version": ver, "league": "tennis",
+                    "game": "A @ B", "market": "Moneyline", "pick": "A ML",
+                    "timestamp_utc": ts, "event_start_time": start,
+                    "result": res, "flag": flag,
+                })
+                return ",".join(row[h] for h in picks_log.HEADERS)
+
+            lines = [
+                header,
+                make_row("p1", "tennis-v0", "", "", "2027-01-02T01:00:00Z", "2027-01-03T02:00:00Z"),  # future -> flag
+                make_row("p2", "tennis-v0", "", "", "2027-01-02T01:00:00Z", "2027-01-01T12:00:00Z"),  # started -> keep
+                make_row("p3", "tennis-v0", "win", "", "2027-01-01T01:00:00Z", "2027-01-03T02:00:00Z"),  # graded -> keep
+                make_row("p4", "tennis-v1", "", "", "2027-01-02T05:00:00Z", "2027-01-03T02:00:00Z"),  # v1 -> keep
+            ]
+            p.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+            old_file = picks_log.PICKS_FILE
+            try:
+                picks_log.PICKS_FILE = p
+                now = datetime(2027, 1, 2, 4, 0, tzinfo=timezone.utc)
+                n1 = picks_log.flag_pending_tennis_v0(now=now)
+                n2 = picks_log.flag_pending_tennis_v0(now=now)
+                self.assertEqual(n1, 1)
+                self.assertEqual(n2, 0)
+                raw = p.read_bytes()
+                # Every line remains CRLF
+                for raw_line in raw.splitlines(keepends=True):
+                    self.assertTrue(raw_line.endswith(b"\r\n"))
+                rows = picks_log.read_rows()
+                by_id = {r["pick_id"]: r["flag"] for r in rows}
+                self.assertEqual(by_id["p1"], "old_formula")
+                self.assertEqual(by_id["p2"], "")
+                self.assertEqual(by_id["p3"], "")
+                self.assertEqual(by_id["p4"], "")
+            finally:
+                picks_log.PICKS_FILE = old_file
 
 
 if __name__ == "__main__":

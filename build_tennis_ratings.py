@@ -24,9 +24,15 @@ from pathlib import Path
 from tennis_names import is_doubles_name, norm_player
 
 OUT_FILE = Path("tennis/ratings.json")
-MIN_MATCHES = 20
+MIN_MATCHES = 8  # Store players with >= 8 rated matches; update_tennis.py shrinks 8..19 toward market
 START_ELO = 1500.0
 SURFACES = ("Hard", "Clay", "Grass")
+
+# Switchable recent-form & ESPN lookback constants (tennis-v1)
+FORM_K = 6.0                 # Modest recency-decayed form residual (0.0 disables)
+FORM_HALF_LIFE_DAYS = 42.0   # ~6-week half-life for recent form
+FORM_CAP = 100.0             # Clamp form residual to +/- 100 Elo
+ESPN_LOOKBACK_DAYS = 90      # Wide enough to bridge lags in weekly CSV updates
 
 ARCHIVE_BASE = "https://raw.githubusercontent.com/Aneeshers/tennis-sackmann-archive/main"
 HF_BASE = "https://huggingface.co/datasets/minmaxxxer/atp-wta-matches-with-odds/raw/main"
@@ -126,6 +132,15 @@ def parse_date_key(raw: str) -> str:
     return s[:8] if len(s) >= 8 else ""
 
 
+def _date_to_ord(d: str):
+    if len(d) != 8:
+        return None
+    try:
+        return datetime.strptime(d, "%Y%m%d").toordinal()
+    except ValueError:
+        return None
+
+
 def load_hf_players() -> dict:
     """Return {player_id: full_name} from minmaxxxer players.csv."""
     text = fetch_text(HF_PLAYERS_URL)
@@ -180,27 +195,31 @@ def parse_sackmann_rows(text: str, tour: str, tier: str, id_to_name: dict = None
     return matches
 
 
-def fetch_espn_recent(tour: str, since_date: str):
-    """Fetch completed non-retired singles matches from ESPN after since_date (YYYYMMDD)."""
+def fetch_espn_recent(tour: str, since_date: str, since_by_tour: dict = None):
+    """Fetch completed non-retired singles matches from ESPN after since_date (YYYYMMDD).
+
+    Also routes cross-listed singles (e.g. United Cup men's/women's matches appearing
+    on the opposite tour's scoreboard) to the right tour; compute_elo deduplicates.
+    """
     if not since_date:
         return []
     try:
         start_dt = datetime.strptime(since_date, "%Y%m%d").replace(tzinfo=timezone.utc) + timedelta(days=1)
     except ValueError:
         return []
-    today = datetime.now(timezone.utc)
-    if start_dt > today:
+    # Include +1 UTC day so completed Australia/NZ matches are captured immediately.
+    end_limit = datetime.now(timezone.utc) + timedelta(days=1)
+    if start_dt > end_limit:
         return []
-    # Cap lookback to 45 days to stay lightweight
-    earliest = today - timedelta(days=45)
+    earliest = datetime.now(timezone.utc) - timedelta(days=ESPN_LOOKBACK_DAYS)
     if start_dt < earliest:
         start_dt = earliest
 
-    slug_want = "mens-singles" if tour == "atp" else "womens-singles"
+    slug_to_tour = {"mens-singles": "atp", "womens-singles": "wta"}
     matches = []
     cur = start_dt
-    while cur <= today:
-        end = min(cur + timedelta(days=6), today)
+    while cur <= end_limit:
+        end = min(cur + timedelta(days=6), end_limit)
         drange = f"{cur.strftime('%Y%m%d')}-{end.strftime('%Y%m%d')}"
         url = f"https://site.api.espn.com/apis/site/v2/sports/tennis/{tour}/scoreboard?dates={drange}"
         try:
@@ -213,8 +232,10 @@ def fetch_espn_recent(tour: str, since_date: str):
             tname = ev.get("name") or ""
             for grp in ev.get("groupings") or []:
                 gslug = ((grp.get("grouping") or {}).get("slug") or "").lower()
-                if gslug != slug_want:
+                match_tour = slug_to_tour.get(gslug)
+                if not match_tour:
                     continue
+                min_date = (since_by_tour or {}).get(match_tour, since_date)
                 for comp in grp.get("competitions") or []:
                     st = (comp.get("status") or {}).get("type") or {}
                     if not (st.get("name") == "STATUS_FINAL" or st.get("completed") is True):
@@ -238,20 +259,27 @@ def fetch_espn_recent(tour: str, since_date: str):
                     if not wk or not lk or wk == lk:
                         continue
                     d = parse_date_key(comp.get("date") or ev.get("date") or "")
-                    if not d or d <= since_date:
+                    if not d or (min_date and d <= min_date):
                         continue
                     surf = infer_surface(tname, d)
-                    matches.append((d, str(ev.get("id") or "espn"), int(comp.get("id") or 0) if str(comp.get("id") or "").isdigit() else 0, tour, wk, wname, lk, lname, surf, 1.0))
+                    matches.append((d, str(ev.get("id") or "espn"), int(comp.get("id") or 0) if str(comp.get("id") or "").isdigit() else 0, match_tour, wk, wname, lk, lname, surf, 1.0))
         cur = end + timedelta(days=1)
     return matches
 
 
 def compute_elo(matches):
-    """Run chronological surface-adjusted Elo separately for ATP and WTA."""
-    # Sort chronologically
+    """Run chronological surface-adjusted Elo + recency-decayed form separately for ATP and WTA."""
     matches.sort(key=lambda m: (m[0], m[1], m[2]))
     pools = {"atp": {}, "wta": {}}
     seen_recent = set()
+    ord_cache = {}
+
+    def get_ord(d):
+        v = ord_cache.get(d)
+        if v is None:
+            v = _date_to_ord(d)
+            ord_cache[d] = v
+        return v
 
     def get_player(pool, key, display_name):
         p = pool.get(key)
@@ -260,18 +288,19 @@ def compute_elo(matches):
                 "name": display_name,
                 "elo": START_ELO,
                 "matches": 0,
+                "form": 0.0,
+                "last_date": "",
+                "last_ord": None,
                 "surfaces": {s: {"elo": START_ELO, "matches": 0} for s in SURFACES},
             }
             pool[key] = p
         elif len(display_name) > len(p["name"]) and "." not in display_name:
-            # Prefer full name over abbreviated name when available
             p["name"] = display_name
         return p
 
     applied = 0
     latest_date = ""
     for d, tid, mnum, tour, wk, wname, lk, lname, surf, mult in matches:
-        # Deduplicate exact same match (e.g. if ESPN overlaps with CSV)
         dedup_key = (tour, d, wk, lk)
         if dedup_key in seen_recent:
             continue
@@ -280,6 +309,15 @@ def compute_elo(matches):
         pool = pools[tour]
         pw = get_player(pool, wk, wname)
         pl = get_player(pool, lk, lname)
+        cur_ord = get_ord(d)
+
+        # Decay existing recent-form residual to match date before updating
+        if FORM_K > 0.0 and cur_ord is not None:
+            for p in (pw, pl):
+                if p["last_ord"] is not None:
+                    gap = max(0, cur_ord - p["last_ord"])
+                    if gap > 0:
+                        p["form"] *= 0.5 ** (gap / FORM_HALF_LIFE_DAYS)
 
         # Overall Elo update
         ew = 1.0 / (1.0 + 10.0 ** ((pl["elo"] - pw["elo"]) / 400.0))
@@ -287,8 +325,17 @@ def compute_elo(matches):
         kl = k_factor(pl["matches"], mult)
         pw["elo"] += kw * (1.0 - ew)
         pl["elo"] -= kl * (1.0 - ew)
+        if FORM_K > 0.0:
+            pw["form"] = max(-FORM_CAP, min(FORM_CAP, pw["form"] + FORM_K * (1.0 - ew)))
+            pl["form"] = max(-FORM_CAP, min(FORM_CAP, pl["form"] - FORM_K * (1.0 - ew)))
         pw["matches"] += 1
         pl["matches"] += 1
+        if d > pw["last_date"]:
+            pw["last_date"] = d
+            pw["last_ord"] = cur_ord
+        if d > pl["last_date"]:
+            pl["last_date"] = d
+            pl["last_ord"] = cur_ord
 
         # Surface Elo update
         if surf in SURFACES:
@@ -338,10 +385,10 @@ def main():
     # 3. Supplement with recent ESPN completed singles matches
     espn_total = 0
     for tour in ("atp", "wta"):
-        recent = fetch_espn_recent(tour, latest_csv_by_tour[tour])
+        recent = fetch_espn_recent(tour, latest_csv_by_tour[tour], since_by_tour=latest_csv_by_tour)
         all_matches.extend(recent)
         espn_total += len(recent)
-        print(f"Loaded {len(recent):5d} recent ESPN {tour.upper()} matches after {latest_csv_by_tour[tour]}")
+        print(f"Loaded {len(recent):5d} recent ESPN {tour.upper()} scoreboard matches after {latest_csv_by_tour[tour]}")
     source_summary.append(f"ESPN public ATP/WTA scoreboards ({espn_total} recent matches)")
 
     pools, applied, latest_date = compute_elo(all_matches)
@@ -359,12 +406,16 @@ def main():
                         "elo": round(p["surfaces"][s]["elo"], 1),
                         "matches": p["surfaces"][s]["matches"],
                     }
-            out_players[tour][key] = {
+            ld = p["last_date"]
+            rec = {
                 "name": p["name"],
                 "elo": round(p["elo"], 1),
                 "matches": p["matches"],
+                "form": round(p["form"], 1),
+                "last_match": f"{ld[:4]}-{ld[4:6]}-{ld[6:8]}" if len(ld) == 8 else ld,
                 "surfaces": surfs,
             }
+            out_players[tour][key] = rec
 
     payload = {
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -374,6 +425,8 @@ def main():
             for t, d in latest_csv_by_tour.items()
         },
         "min_matches": MIN_MATCHES,
+        "form_k": FORM_K,
+        "form_half_life_days": FORM_HALF_LIFE_DAYS,
         "total_matches_processed": applied,
         "sources": source_summary,
         "players": out_players,
@@ -390,7 +443,7 @@ def main():
             h = p["surfaces"].get("Hard", {}).get("elo", "-")
             c = p["surfaces"].get("Clay", {}).get("elo", "-")
             g = p["surfaces"].get("Grass", {}).get("elo", "-")
-            print(f"  {i:2d}. {p['name']:24s} Elo={p['elo']:6.1f} (n={p['matches']:3d}) | Hard={h} Clay={c} Grass={g}")
+            print(f"  {i:2d}. {p['name']:24s} Elo={p['elo']:6.1f} (n={p['matches']:3d}, form={p['form']:+5.1f}, last={p['last_match']}) | Hard={h} Clay={c} Grass={g}")
 
 
 if __name__ == "__main__":
